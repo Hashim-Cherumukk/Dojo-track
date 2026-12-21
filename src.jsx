@@ -1,3 +1,16 @@
+import {
+  grades,
+  Grade,
+  Photo,
+  Avatar,
+  setPhoto,
+  History,
+  StudentCard,
+  Bulk,
+  Promotion,
+  Reports,
+  suggest,
+} from "./training";
 import { PageLoad, Count } from "./motion";
 import React, { useState } from "react";
 import { createRoot } from "react-dom/client";
@@ -581,17 +594,17 @@ function App({ id, db, exit, reload }) {
   const unread = messages.filter((x) => x.status === "Unread").length,
     now = attendance.filter((x) => x.date === today),
     groups = r ? batches : branches;
-  async function save(title, write) {
+  async function save(title, write, again) {
     if (saving) return;
     busy(true);
     fail("");
     try {
-      await write();
+      const warning = await write();
       await reload();
       R(rev + 1);
-      M("");
+      M(again || "");
       S("");
-      T(title);
+      T(typeof warning === "string" ? warning : title);
       clearTimeout(window.timer);
       window.timer = setTimeout(() => T(""), 2600);
       return true;
@@ -601,6 +614,9 @@ function App({ id, db, exit, reload }) {
     } finally {
       busy(false);
     }
+  }
+  function open(title, x = {}) {
+    M({ title, x });
   }
   function edit(kind, x = {}) {
     S("");
@@ -834,6 +850,19 @@ function App({ id, db, exit, reload }) {
               ["Attendance", rate(now), ClipboardCheck],
             ]}
           />
+          {u.batch && (
+            <section className="between">
+              <div>
+                <h2>My training</h2>
+                <Grade value={u.grade} />
+                <p>
+                  {name(db.batches, u.batch)} · {by(db.batches, u.batch)?.time}{" "}
+                  · {rate(db.attendance.filter((m) => m.student === u.id))}
+                </p>
+              </div>
+              <button onClick={() => M("My training")}>View history</button>
+            </section>
+          )}
           <section>
             <h2>Today’s batches</h2>
             {list.map((b) => (
@@ -865,13 +894,14 @@ function App({ id, db, exit, reload }) {
       <>
         <Stats
           list={[
-            ["Current Belt", u.belt, Medal],
+            [u.belt + " belt", grades[u.grade - 1]?.rank || "Review", Medal],
             ["Attendance", rate(attendance), ClipboardCheck],
             [
               "Since grading",
               attendance.filter(
                 (a) =>
-                  a.date > (u.graded || u.joined) && a.status === "Present",
+                  (u.graded ? a.date > u.graded : a.date >= u.joined) &&
+                  a.status === "Present",
               ).length,
               GraduationCap,
             ],
@@ -879,6 +909,9 @@ function App({ id, db, exit, reload }) {
           ]}
         />
         {schedule()}
+        <section>
+          <History x={u} db={db} />
+        </section>
         <h2>Latest notices</h2>
         {posts()}
       </>
@@ -927,6 +960,7 @@ function App({ id, db, exit, reload }) {
     });
     return (
       <>
+        <Reports {...{ students, batches, attendance }} />
         <Trend groups={groups} rows={attendance} />
         <div className="split">
           <section>
@@ -951,7 +985,8 @@ function App({ id, db, exit, reload }) {
                     <div
                       style={{
                         width: (n / students.length) * 100 + "%",
-                        background: b === "White" ? "#ccc" : b,
+                        background:
+                          grades.find((g) => g.belt === b)?.paint || "#999",
                       }}
                     />
                   </div>
@@ -985,11 +1020,45 @@ function App({ id, db, exit, reload }) {
         Batches: batches,
         Credentials: accounts,
       }[page];
+    const pending = students.filter((s) => s.grade >= 10 && s.role === 3);
     return (
-      <Directory
-        key={page}
-        {...{ list, page, kind, branches, batches, masters, edit, r }}
-      />
+      <>
+        {page === "Students" && (
+          <div className="tools">
+            {isAdmin && (
+              <button onClick={() => M("Bulk admission")}>
+                <UserPlus />
+                Bulk admission
+              </button>
+            )}
+            <button onClick={() => open("Promote students")}>
+              <Medal />
+              Promote batch
+            </button>
+            {isAdmin && (
+              <button onClick={() => M("Archived students")}>Archive</button>
+            )}
+            {isMaster && <button onClick={() => M("Reports")}>Reports</button>}
+          </div>
+        )}
+        {page === "Students" && isAdmin && !!pending.length && (
+          <section>
+            <h2>Black belts awaiting Master approval</h2>
+            {pending.map((s) => (
+              <Row
+                key={s.id}
+                title={s.name}
+                body={grades[s.grade - 1].name}
+                click={() => open("Student profile", s)}
+              />
+            ))}
+          </section>
+        )}
+        <Directory
+          key={page}
+          {...{ list, page, kind, branches, batches, masters, edit, r, open }}
+        />
+      </>
     );
   }
   function content() {
@@ -1129,7 +1198,7 @@ function App({ id, db, exit, reload }) {
   }
   const profile = (
     <button className="profile" onClick={() => M("Profile")}>
-      <span className="avatar">{initials(u.name)}</span>
+      <Avatar x={u} refresh={rev} />
       <div>
         <b>{u.name}</b>
         <p>{roles[r]}</p>
@@ -1162,7 +1231,11 @@ function App({ id, db, exit, reload }) {
         </nav>
         <div className="grow" />
         <Art />
-        <button className="switch" title="Sign out" onClick={exit}>
+        <button
+          className="switch"
+          title="Sign out"
+          onClick={() => M("Sign out?")}
+        >
           <LogOut />
           <span>Sign out</span>
         </button>
@@ -1212,6 +1285,18 @@ function App({ id, db, exit, reload }) {
             {action}
           </div>
 
+          {page === "Dashboard" &&
+            u.batch &&
+            db.history.find((h) => h.student_id === u.id)?.reason ===
+              "Promotion" && (
+              <section className="between">
+                <div>
+                  <b>Promoted to {grades[u.grade - 1]?.name}</b>
+                  <p>{u.graded}</p>
+                </div>
+                <button onClick={() => M("My training")}>Belt history</button>
+              </section>
+            )}
           {content()}
         </article>
       </main>
@@ -1237,15 +1322,66 @@ function App({ id, db, exit, reload }) {
               <h2>
                 {typeof modal === "string"
                   ? modal
-                  : modal.kind === "Credential"
-                    ? "Manage login"
-                    : (modal.x.id ? "Edit " : "Add ") + modal.kind}
+                  : modal.title
+                    ? modal.title
+                    : modal.kind === "Credential"
+                      ? "Manage login"
+                      : (modal.x.id ? "Edit " : "Add ") + modal.kind}
               </h2>
               <button className="bare" title="Close" onClick={() => M("")}>
                 <X />
               </button>
             </div>
-            {modal === "More" ? (
+            {modal === "Sign out?" ? (
+              <>
+                <p className="my-5">
+                  Are you sure you want to sign out of DojoTrack?
+                </p>
+                <div className="tools">
+                  <button autoFocus onClick={() => M("")}>
+                    Cancel
+                  </button>
+                  <button className="primary" onClick={exit}>
+                    Sign out
+                  </button>
+                </div>
+              </>
+            ) : modal.title === "Student profile" ? (
+              <StudentCard
+                {...{ x: modal.x, u, db, save, edit, open, Calendar }}
+              />
+            ) : modal.title === "Promote students" ? (
+              <Promotion
+                {...{ x: modal.x, students, batches, u, attendance, save }}
+              />
+            ) : modal === "Bulk admission" ? (
+              <Bulk {...{ branches, batches, db, r, save }} />
+            ) : modal === "Reports" ? (
+              <Reports {...{ students, batches, attendance }} />
+            ) : modal === "Archived students" ? (
+              <>
+                {db.users
+                  .filter((x) => x.archived)
+                  .map((x) => (
+                    <Row
+                      key={x.id}
+                      title={x.name}
+                      body={x.login}
+                      click={() => open("Student profile", x)}
+                    />
+                  ))}
+                {!db.users.some((x) => x.archived) && (
+                  <p>No archived students.</p>
+                )}
+              </>
+            ) : modal === "My training" ? (
+              <>
+                <History x={u} db={db} />
+                <Calendar
+                  rows={db.attendance.filter((m) => m.student === u.id)}
+                />
+              </>
+            ) : modal === "More" ? (
               <nav>{nav.map(navButton)}</nav>
             ) : modal === "Profile" ? (
               <>
@@ -1253,7 +1389,11 @@ function App({ id, db, exit, reload }) {
                   {u.name} · {roles[r]}
                 </h3>
                 <p>{u.login}</p>
-                <button className="mt-5" onClick={exit}>
+                <Photo x={u} save={save} />
+                {u.batch && (
+                  <button onClick={() => M("My training")}>My training</button>
+                )}
+                <button className="mt-5" onClick={() => M("Sign out?")}>
                   <LogOut />
                   Sign out
                 </button>
@@ -1267,10 +1407,14 @@ function App({ id, db, exit, reload }) {
                 />
               ))
             ) : modal === "Notifications" ? (
-              posts()
+              <>
+                {u.batch && <History x={u} db={db} />}
+                {posts()}
+              </>
             ) : (
               <Editor
-                {...{ ...modal, branches, batches, masters, save, r, u }}
+                key={modal.again || modal.kind}
+                {...{ db, ...modal, branches, batches, masters, save, r, u }}
               />
             )}
           </section>
@@ -1319,7 +1463,17 @@ function Row({ title, body, click, children }) {
     </div>
   );
 }
-function Directory({ list, page, kind, branches, batches, masters, edit, r }) {
+function Directory({
+  open,
+  list,
+  page,
+  kind,
+  branches,
+  batches,
+  masters,
+  edit,
+  r,
+}) {
   let [f, F] = useState({}),
     student = kind === "Student",
     cred = kind === "Credential";
@@ -1392,35 +1546,59 @@ function Directory({ list, page, kind, branches, batches, masters, edit, r }) {
             x.location,
             x.branch && name(branches, x.branch),
             student && name(batches, x.batch),
-            student && x.belt + " belt",
+            student && (grades[x.grade - 1]?.name || x.belt),
             x.master && name(masters, x.master),
             x.time,
             x.days?.join(" "),
           ]
             .filter(Boolean)
             .join(" · ")}
-          click={() => edit(kind, x)}
+          click={() => (student ? open("Student profile", x) : edit(kind, x))}
         >
+          {kind === "Batch" && (
+            <button
+              onClick={(e) => {
+                e.stopPropagation();
+                open("Promote students", x);
+              }}
+            >
+              Promote
+            </button>
+          )}
+          {x.login && <Avatar key={x.id} x={x} />}
           {x.active !== undefined && <Badge x={x} />}
         </Row>
       ))}
     </section>
   );
 }
-function Editor({ kind, x, branches, batches, masters, save, r, u }) {
+function Editor({
+  db,
+  again,
+  kind,
+  x,
+  branches,
+  batches,
+  masters,
+  save,
+  r,
+  u,
+}) {
   let branch = kind === "Branch",
     batch = kind === "Batch",
     student = kind === "Student",
     post = kind === "Announcement",
     cred = kind === "Credential",
     fresh = !x.id;
-  let [b, B] = useState(x.branch || branches[0]?.id),
+  const [picture, pickPhoto] = useState(null);
+  let [b, B] = useState(r ? u.branch : x.branch || branches[0]?.id),
     [err, E] = useState("");
   let field = (k, label, type = "text", required = true, val = x[k]) => (
     <label>
       {label}
       <input
         name={k}
+        autoFocus={!!again && k === "name"}
         type={type}
         minLength={type === "password" ? 10 : undefined}
         autoComplete={type === "password" ? "new-password" : "off"}
@@ -1448,6 +1626,7 @@ function Editor({ kind, x, branches, batches, masters, save, r, u }) {
   );
   function submit(e) {
     e.preventDefault();
+    if (e.target.dataset.photo) return E("Please wait for photo compression.");
     let form = new FormData(e.target),
       v = Object.fromEntries(form);
     if (v.login) v.login = v.login.trim();
@@ -1473,8 +1652,37 @@ function Editor({ kind, x, branches, batches, masters, save, r, u }) {
       batches.some((c) => c.master === x.id)
     )
       return E("Assign this master’s batches to another master first.");
-    save((cred ? "Login" : kind) + (fresh ? " added" : " updated"), () =>
-      record(kind, x.id, v, u.id),
+    const more = e.nativeEvent.submitter?.value === "again";
+    const next = more
+      ? {
+          kind: "Student",
+          again: crypto.randomUUID(),
+          x: { branch: b, batch: v.batch, joined: v.joined, grade: v.grade },
+        }
+      : null;
+    save(
+      (cred ? "Login" : kind) + (fresh ? " added" : " updated"),
+      async () => {
+        const result = await record(kind, x.id, v, u.id);
+        if (picture) {
+          try {
+            let target = x.id || result?.id;
+            if (!target) {
+              const found = await client
+                .from("users")
+                .select("id")
+                .eq("login_id", v.login.toLowerCase())
+                .single();
+              target = found.data?.id;
+            }
+            if (!target) throw Error();
+            await setPhoto(target, picture);
+          } catch {
+            return "Account saved. Retry photo from the profile.";
+          }
+        }
+      },
+      next,
     );
   }
   return (
@@ -1514,7 +1722,7 @@ function Editor({ kind, x, branches, batches, masters, save, r, u }) {
               )}
             </>
           )}
-          {!branch && r < 2 && (
+          {!branch && r === 0 && (
             <label>
               Branch
               <select
@@ -1554,7 +1762,10 @@ function Editor({ kind, x, branches, batches, masters, save, r, u }) {
               </div>
             </>
           )}
-          {!batch && !branch && r < 2 && field("phone", "Phone", "tel", false)}
+          {!batch &&
+            !branch &&
+            r < 2 &&
+            field("phone", "Phone (optional)", "tel", false)}
           {student && (
             <>
               {r < 2 && (
@@ -1564,7 +1775,7 @@ function Editor({ kind, x, branches, batches, masters, save, r, u }) {
                     "Batch",
                     batches.filter((c) => c.branch === b),
                   )}
-                  {field("dept", "Department & year")}
+
                   {field(
                     "joined",
                     "Join date",
@@ -1574,12 +1785,12 @@ function Editor({ kind, x, branches, batches, masters, save, r, u }) {
                   )}
                 </>
               )}
-              {pick("belt", "Belt", belts)}
-              {field("graded", "Last grading", "date", false)}
-              <label>
-                Progress notes
-                <textarea name="notes" defaultValue={x.notes} />
-              </label>
+              {fresh && (
+                <>
+                  {pick("grade", "Initial grade", grades)}
+                  {field("graded", "Last grading (optional)", "date", false)}
+                </>
+              )}
             </>
           )}
         </>
@@ -1588,7 +1799,18 @@ function Editor({ kind, x, branches, batches, masters, save, r, u }) {
         <>
           {(fresh || !branch) && (
             <>
-              {field("login", "Username")}
+              {fresh ? (
+                <Photo onPick={pickPhoto} />
+              ) : (
+                <Photo x={x} save={save} />
+              )}
+              {field(
+                "login",
+                "Username",
+                "text",
+                true,
+                student && fresh ? suggest(db.users, b) : x.login,
+              )}
               {field(
                 "password",
                 fresh
@@ -1622,6 +1844,12 @@ function Editor({ kind, x, branches, batches, masters, save, r, u }) {
               : "Create " + kind
           : "Save changes"}
       </button>
+      {student && fresh && (
+        <button type="submit" value="again">
+          <UserPlus />
+          Save &amp; Add Another
+        </button>
+      )}
     </form>
   );
 }
@@ -1677,7 +1905,12 @@ function Mat({ batches, students, attendance, save, u, initial }) {
       {!roster.length && <p>No students assigned.</p>}
       {roster.map((s) => (
         <div className="mat" key={s.id}>
-          <b>{s.name}</b>
+          <Avatar x={s} />
+          <b>
+            {s.name}
+            <br />
+            <Grade value={s.grade} fallback={s.belt} />
+          </b>
           <div className="flex gap-1">
             {states.map((status) => (
               <button

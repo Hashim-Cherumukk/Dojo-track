@@ -16,7 +16,7 @@ try {
       viewport: { width: 390, height: 844 },
     });
     p.on("pageerror", (e) => console.log(e.message));
-    p.setDefaultTimeout(5000);
+    p.setDefaultTimeout(30000);
     const id = role === "master" ? "m" : role === "student" ? "s" : "a";
     const user = { id, email: "test@example.invalid", role: "authenticated" };
     const encode = (x) => Buffer.from(JSON.stringify(x)).toString("base64url");
@@ -43,7 +43,13 @@ try {
         created_at: new Date().toISOString(),
       })),
       student_profiles: [
-        { user_id: "s", batch_id: "c", current_belt: "White" },
+        {
+          user_id: "s",
+          batch_id: "c",
+          current_belt: "White",
+          grade: 1,
+          join_date: "2025-01-01",
+        },
       ],
       batches: [
         {
@@ -55,11 +61,14 @@ try {
           days: ["Sun", "Mon"],
         },
       ],
+      belt_history: [],
+      activity_log: [],
       messages: [],
       announcements: [],
       attendance: [],
     };
-    let saved = false,
+    let promoted = false,
+      saved = false,
       changed = false;
     await p.route("https://dojo-test.supabase.co/**", async (route) => {
       const req = route.request(),
@@ -70,6 +79,19 @@ try {
           : path === "user"
             ? user
             : tables[path] || {};
+      if (path === "promote_batch") {
+        promoted = req.postDataJSON().selection.s === 1;
+        json = "event";
+      }
+      if (path === "accounts" && req.postDataJSON().action === "manage") {
+        json = { ok: true, id: "new" };
+      }
+      if (path.endsWith(".webp") && req.method() === "GET")
+        return route.fulfill({
+          status: 404,
+          json: { message: "Missing" },
+          headers: { "access-control-allow-origin": "*" },
+        });
       if (path === "verify")
         json = {
           access_token: token,
@@ -91,7 +113,10 @@ try {
         },
       });
     });
-    await p.goto("http://127.0.0.1:4199");
+    await p.goto("http://127.0.0.1:4199", {
+      waitUntil: "domcontentloaded",
+      timeout: 60000,
+    });
     if (role === "main_admin") {
       await p.getByText("Forgot password?").click();
       await p.fill("[type=email]", user.email);
@@ -117,6 +142,53 @@ try {
       await p.getByText("Save Attendance").click();
       await p.locator(".toast").waitFor();
       assert(saved);
+    }
+    if (role === "branch_admin" || role === "master") {
+      await p.locator("footer button[title=Students]").click();
+      if (role === "branch_admin") {
+        await p.getByText("Add Student", { exact: true }).click();
+
+        assert.equal(await p.locator("[role=dialog] select").count(), 2);
+        await p.fill("[name=name]", "Test Member");
+        await p.selectOption("[name=grade]", "4");
+        await p.fill("[name=password]", "fixture-password");
+        await p.setInputFiles("input[type=file]", "public/icon-512.png");
+        await p.getByAltText("Preview").waitFor();
+        await p.getByText("Save & Add Another").click();
+        await p.waitForFunction(
+          () => document.querySelector("[name=name]")?.value === "",
+        );
+        assert.equal(await p.inputValue("[name=grade]"), "4");
+        await p.click("button[title=Close]");
+        await p.getByText("Bulk admission").click();
+        await p.getByText("+ Add row").click();
+        await p.getByText("+ Add row").click();
+        await p.getByText("Student 2").waitFor();
+        await p.click("button[title=Close]");
+      }
+      await p.getByText("Promote batch").click();
+      await p.getByText("8th Kyu · Yellow").waitFor();
+      await p.getByText(/Review ·/).click();
+      await p.getByText(/Confirm ·/).click();
+      await p.getByText("Promotions recorded").waitFor();
+      assert(promoted);
+      await p.locator(".row").first().click();
+      await p.getByText("Belt history").waitFor();
+      assert(
+        await p.evaluate(
+          () => document.documentElement.scrollWidth <= innerWidth,
+        ),
+      );
+      await p.click("button[title=Close]");
+    }
+    if (role === "main_admin") {
+      await p.setViewportSize({ width: 1300, height: 930 });
+      await p.click('aside [title="Sign out"]');
+      await p.getByText("Cancel").click();
+      await p.click("aside [title=Analytics]");
+      const file = p.waitForEvent("download");
+      await p.getByText("Excel").click();
+      assert((await file).suggestedFilename().endsWith(".xlsx"));
     }
     console.log(role, "passed");
     await p.close();

@@ -45,6 +45,8 @@ globalThis.fetch = async (input, init) => {
     return Response.json({ batch_id: id(9) });
   if (path === "/rest/v1/batches")
     return Response.json({ branch_id: id(1), master_id: id(assigned) });
+  if (path === "/rest/v1/rpc/log_password_reset")
+    return new Response(null, { status: 204 });
   if (path === "/rest/v1/rpc/manage_account") {
     const args = JSON.parse(init.body);
     assert.equal(args.actor, id(actor));

@@ -44,17 +44,20 @@ async function list(table) {
   }
 }
 export async function readDB(id) {
-  const [us, profiles, bs, cs, marks, posts, inbox] = await Promise.all(
-    [
-      "users",
-      "student_profiles",
-      "branches",
-      "batches",
-      "attendance",
-      "announcements",
-      "messages",
-    ].map(list),
-  );
+  const [us, profiles, bs, cs, marks, posts, inbox, history, logs] =
+    await Promise.all(
+      [
+        "users",
+        "student_profiles",
+        "branches",
+        "batches",
+        "attendance",
+        "announcements",
+        "messages",
+        "belt_history",
+        "activity_log",
+      ].map(list),
+    );
   const users = us.map((x) => {
     const p = profiles.find((y) => y.user_id === x.id) || {};
     return {
@@ -69,8 +72,8 @@ export async function readDB(id) {
       belt: p.current_belt,
       graded: p.last_grading_date,
       joined: p.join_date,
-      dept: p.college_dept_year,
-      notes: p.notes,
+      grade: p.grade,
+      archived: x.archived,
     };
   });
   const me = users.find((x) => x.id === id);
@@ -113,6 +116,12 @@ export async function readDB(id) {
     status: cap(x.status),
   }));
   const activity = [
+    ...logs.map((l) => ({
+      title: l.action,
+      body: [l.subject_name, l.actor_name].filter(Boolean).join(" · "),
+      at: Date.parse(l.created_at),
+      i: 3,
+    })),
     ...us.map((x) => ({
       title: "Account created",
       body: x.name,
@@ -127,23 +136,17 @@ export async function readDB(id) {
       i: 2,
       branch: x.target,
     })),
-    ...Array.from(
-      new Map(
-        marks.sort(recent).map((x) => [
-          x.batch_id + x.date,
-          {
-            title: "Attendance marked",
-            body:
-              batches.find((c) => c.id === x.batch_id)?.name + " · " + x.date,
-            at: Date.parse(x.created_at),
-            i: 0,
-            branch: x.branch_id,
-          },
-        ]),
-      ).values(),
-    ),
   ].sort((a, b) => b.at - a.at);
-  return { branches, batches, users, attendance, notices, messages, activity };
+  return {
+    branches,
+    batches,
+    users,
+    attendance,
+    notices,
+    messages,
+    activity,
+    history: history.sort(recent),
+  };
 }
 export async function checked(query) {
   const { error, data } = await query;

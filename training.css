@@ -1,0 +1,174 @@
+.tools,
+.studentIntro,
+.rank,
+.photoBtn,
+.promotion {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  flex-wrap: wrap;
+}
+.tools {
+  margin-block: 7px;
+}
+.tools > * {
+  max-width: 100%;
+}
+.portrait,
+.portrait img {
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  object-fit: cover;
+  flex-shrink: 0;
+}
+.studentIntro {
+  margin: 18px 0;
+  gap: 16px;
+}
+.studentIntro .portrait,
+.studentIntro img {
+  height: 68px;
+  width: 68px;
+  font-size: 22px;
+}
+.rank {
+  display: inline-flex;
+  font-size: 12px;
+  font-weight: 550;
+  gap: 6px;
+  line-height: 1.8;
+}
+.rank span {
+  width: 21px;
+  height: 9px;
+  border-radius: 2px;
+  box-shadow: inset 0 0 0 1px #0001;
+}
+.timeline {
+  border-left: 2px solid #e6e8ed;
+  padding-left: 17px;
+  margin: 22px 7px;
+}
+.step {
+  position: relative;
+  margin: 16px 0;
+  font-size: 13px;
+}
+.step:before {
+  position: absolute;
+  left: -24px;
+  top: 3px;
+  border-radius: 50%;
+  background: var(--red);
+  width: 12px;
+  height: 12px;
+  border: 2px solid white;
+  content: "";
+}
+.photoBtn {
+  display: inline-flex;
+  border: 1px dashed #c6cbd5;
+  padding: 11px 15px;
+  border-radius: 9px;
+  cursor: pointer;
+  position: relative;
+}
+.photoBtn input {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  width: 100%;
+  cursor: pointer;
+}
+.photoBtn:focus-within {
+  outline: 2px solid var(--red);
+}
+.grading {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+  margin-block: 14px;
+}
+.promotion {
+  border-top: 1px solid var(--line);
+  padding-top: 16px;
+  flex-wrap: nowrap;
+}
+.promotion input {
+  width: 22px;
+  height: 22px;
+  accent-color: var(--red);
+  flex-shrink: 0;
+}
+.promotion p {
+  font-size: 12px;
+}
+.overlay > section:has(.grading),
+.overlay > section:has(.studentIntro) {
+  width: min(94vw, 565px);
+}
+@media (max-width: 800px) {
+  .overlay > section:has(.grading),
+  .overlay > section:has(.studentIntro) {
+    width: 100%;
+  }
+  .heading {
+    flex-wrap: wrap;
+  }
+  .tools button {
+    min-height: 42px;
+  }
+}
+.row > .grow {
+  flex: 1;
+  min-width: 110px;
+  overflow-wrap: anywhere;
+}
+.mat > b {
+  flex: 1;
+}
+.stats .gradeValue {
+  font-size: 18px;
+}
+@media print {
+  @page {
+    size: landscape;
+    margin: 12mm;
+  }
+  body:has(.report) {
+    background: white;
+  }
+  body:has(.report)
+    :is(
+      aside,
+      header,
+      footer,
+      .toast,
+      article > :not(.report),
+      .report .tools
+    ) {
+    display: none !important;
+  }
+  body:has(.report) main {
+    margin: 0;
+  }
+  .report,
+  article {
+    padding: 0;
+    border: none;
+  }
+  .report table,
+  .report th,
+  .report td {
+    font-size: 10px;
+    padding: 6px;
+    white-space: normal;
+  }
+  .report .overflow-auto {
+    overflow: visible;
+  }
+  .report tr {
+    break-inside: avoid;
+  }
+}
