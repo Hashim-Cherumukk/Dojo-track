@@ -311,3 +311,35 @@ button.danger {
 .dangerZone button:disabled {
   opacity: 0.42;
 }
+
+.beltDistribution {
+  margin-top: 14px;
+  display: grid;
+  gap: 12px;
+}
+.beltDistribution li {
+  display: grid;
+  grid-template-columns: 20px minmax(0, 11.5em) minmax(14%, 1fr) 3ch;
+  gap: 9px;
+  align-items: center;
+  line-height: 1.35;
+}
+.beltSwatch {
+  height: 12px;
+  border-radius: 3px;
+  background: var(--belt);
+  box-shadow: inset 0 0 0 1px #10162126;
+  print-color-adjust: exact;
+}
+.beltDistribution .meter {
+  width: 100%;
+}
+.beltDistribution .meter div {
+  background: var(--belt);
+  box-shadow: inset 0 0 0 1px #1016211a;
+}
+.beltCount {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  font-weight: 550;
+}

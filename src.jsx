@@ -995,26 +995,25 @@ function App({ id, db, exit, reload }) {
                 />
               ))}
             <h3>Belt distribution</h3>
-            {belts.map((b) => {
-              let n = students.filter((x) => x.belt === b).length;
-              return (
-                <div className="between my-2" key={b}>
-                  {b.endsWith("Brown")
-                    ? grades.find((g) => g.belt === b).name
-                    : b}
-                  <div className="meter">
-                    <div
-                      style={{
-                        width: (n / Math.max(1, students.length)) * 100 + "%",
-                        background:
-                          grades.find((g) => g.belt === b)?.paint || "#999",
-                      }}
-                    />
-                  </div>
-                  {n}
-                </div>
-              );
-            })}
+            <ul className="beltDistribution">
+              {belts.map((belt) => {
+                const grade = grades.find((g) => g.belt === belt);
+                const count = students.filter((s) => s.belt === belt).length;
+                const percent = students.length
+                  ? (100 * count) / students.length
+                  : 0;
+                return (
+                  <li key={belt} style={{ "--belt": grade.paint }}>
+                    <span className="beltSwatch" aria-hidden="true" />
+                    <span>{belt.endsWith("Brown") ? grade.name : belt}</span>
+                    <div className="meter" aria-hidden="true">
+                      <div style={{ width: percent + "%" }} />
+                    </div>
+                    <span className="beltCount">{count}</span>
+                  </li>
+                );
+              })}
+            </ul>
           </section>
           <section>
             <h2>At-risk students</h2>

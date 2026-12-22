@@ -218,9 +218,50 @@ try {
       await p.click('aside [title="Sign out"]');
       await p.getByText("Cancel").click();
       await p.click("aside [title=Analytics]");
+      const chart = p.locator(".beltDistribution");
+      await chart.waitFor();
+      assert.equal(await chart.locator(".beltSwatch").count(), 12);
+      assert.equal(
+        await chart
+          .locator(".meter div")
+          .first()
+          .evaluate((el) => el.style.width),
+        "100%",
+      );
+      const colours = await chart
+        .locator(".beltSwatch")
+        .evaluateAll((nodes) =>
+          nodes.map((el) => getComputedStyle(el).background),
+        );
+      assert.equal(new Set(colours).size, 12);
+      assert.match(colours[10], /gradient/);
       const file = p.waitForEvent("download");
       await p.getByText("Excel").click();
       assert((await file).suggestedFilename().endsWith(".xlsx"));
+      tables.student_profiles = [];
+      await p.evaluate(() => window.dispatchEvent(new Event("focus")));
+      await p.waitForFunction(
+        () => document.querySelector(".beltCount")?.textContent === "0",
+      );
+      for (const width of [1300, 390, 320]) {
+        await p.setViewportSize({ width, height: 844 });
+        assert(
+          await chart.evaluate((el) => {
+            const bars = [...el.querySelectorAll(".meter")];
+            return (
+              bars.every(
+                (bar) =>
+                  bar.offsetLeft === bars[0].offsetLeft &&
+                  bar.firstChild.style.width === "0%",
+              ) &&
+              [...el.querySelectorAll(".beltSwatch")].every(
+                (s) => s.offsetWidth > 0,
+              ) &&
+              el.scrollWidth <= el.clientWidth
+            );
+          }),
+        );
+      }
     }
     console.log(role, "passed");
     await p.close();
