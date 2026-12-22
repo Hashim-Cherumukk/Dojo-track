@@ -19,7 +19,7 @@ const files=${JSON.stringify(files)}
 const pages=${JSON.stringify(pages)}
 self.addEventListener('install',event=>event.waitUntil((async()=>{
  const cache=await caches.open(cacheName)
- await cache.addAll(files.map(path=>new Request(path,{cache:'reload'})))
+ await cache.addAll(files.map(path=>new Request(path,{cache:path.startsWith('/assets/')?'force-cache':'reload'})))
  await self.skipWaiting()
 })()))
 self.addEventListener('activate',event=>event.waitUntil((async()=>{

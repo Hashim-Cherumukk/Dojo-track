@@ -70,18 +70,36 @@ try {
       announcements: [],
       attendance: [],
     };
+    const reads = [];
     let promoted = false,
       saved = false,
       changed = false;
     await p.route("https://dojo-test.supabase.co/**", async (route) => {
       const req = route.request(),
         path = new URL(req.url()).pathname.split("/").pop();
+      if (req.method() === "GET" && path in tables)
+        reads.push(new URL(req.url()));
+      if (path === "logout")
+        await new Promise((resolve) => setTimeout(resolve, 500));
       let json =
         path === "accounts"
           ? { access_token: token, refresh_token: "fake" }
           : path === "user"
             ? user
             : tables[path] || {};
+      if (
+        (path === "messages" || path === "batches") &&
+        req.method() === "POST"
+      ) {
+        json = [
+          {
+            ...req.postDataJSON(),
+            id: "submitted",
+            created_at: new Date().toISOString(),
+            status: "unread",
+          },
+        ];
+      }
       if (path === "promote_batch") {
         promoted = req.postDataJSON().selection.s === 1;
         json = "event";
@@ -133,6 +151,20 @@ try {
       timeout: 60000,
     });
     if (role === "main_admin") {
+      await p.locator(".installBanner").waitFor();
+      await p.waitForTimeout(400);
+      await p.screenshot({ path: "/tmp/banner-login.png" });
+      await p.getByText("Install", { exact: true }).click();
+      await p.getByText(/Open your browser menu/).waitFor();
+      await p.evaluate(() => {
+        const event = new Event("beforeinstallprompt", { cancelable: true });
+        event.prompt = () => (window.promptShown = true);
+        event.userChoice = Promise.resolve({ outcome: "accepted" });
+        window.dispatchEvent(event);
+      });
+      await p.getByText("Install", { exact: true }).click();
+      assert(await p.evaluate(() => window.promptShown));
+      await p.locator(".installBanner").waitFor({ state: "hidden" });
       await p.getByText("Forgot password?").click();
       await p.fill("[type=email]", user.email);
       await p.click("button.primary");
@@ -145,17 +177,86 @@ try {
       assert(changed);
       await p.getByText("Back to sign in").click();
     }
+    if (role === "branch_admin") {
+      await p.getByLabel("Dismiss install reminder for seven days").click();
+      const remaining = await p.evaluate(
+        () =>
+          Number(localStorage.getItem("dojotrack.installReminder")) -
+          Date.now(),
+      );
+      assert(remaining > 6.99 * 86400000 && remaining <= 7 * 86400000);
+      await p.reload();
+    }
     await p.fill("[name=username]", "username");
     await p.fill("[name=password]", "password");
     await p.click("button.primary");
     await p.waitForSelector("article h1");
     assert.equal(await p.locator("article h1").innerText(), "Dashboard");
+    assert(
+      reads.some(
+        (q) =>
+          q.pathname.endsWith("/attendance") &&
+          q.searchParams.get("or")?.includes("student_id.eq."),
+      ),
+    );
+    assert(
+      reads.some(
+        (q) =>
+          q.pathname.endsWith("/activity_log") &&
+          q.searchParams.get("limit") === "5",
+      ),
+    );
+    if (role === "branch_admin") {
+      await p.waitForTimeout(2150);
+      assert.equal(await p.locator(".installBanner").count(), 0);
+      await p.click("header .profile");
+      await p.getByText("Install app", { exact: true }).click();
+      await p.locator(".installSteps").waitFor();
+      await p.click("button[title=Close]");
+    }
+    if (role === "student") {
+      await p.locator(".dashboardInstall").waitFor();
+      await p.waitForTimeout(400);
+      await p.screenshot({ path: "/tmp/banner-dashboard.png" });
+      for (const width of [320, 390, 810, 1300]) {
+        await p.setViewportSize({ width, height: 844 });
+        assert(
+          await p.evaluate(() => {
+            const b = document
+              .querySelector(".dashboardInstall")
+              .getBoundingClientRect();
+            return (
+              b.right <=
+                document
+                  .querySelector('header [title="Notifications"]')
+                  .getBoundingClientRect().left &&
+              b.bottom <=
+                document.querySelector(".heading").getBoundingClientRect().top
+            );
+          }),
+        );
+      }
+      await p.setViewportSize({ width: 390, height: 844 });
+      await p.evaluate(() => window.dispatchEvent(new Event("appinstalled")));
+      await p.locator(".dashboardInstall").waitFor({ state: "hidden" });
+    }
+    const userReads = () =>
+      reads.filter((q) => q.pathname.endsWith("/users")).length;
+    if (role === "student") {
+      await p.click('footer [title="Message Master"]');
+      await p.selectOption("[name=recipient]", "m");
+      await p.fill("[name=body]", "Class question");
+      await p.getByText("Send message", { exact: true }).click();
+      await p.getByText("Class question", { exact: true }).waitFor();
+      assert.equal(userReads(), 1);
+    }
     if (role === "master") {
       await p.getByText("Take Attendance").click();
       assert.equal(await p.locator("[placeholder=Remark]").count(), 0);
       await p.getByText("Mark All Present").click();
       await p.getByText("Save Attendance").click();
-      await p.locator(".toast").waitFor();
+      await p.getByText("Attendance marked").waitFor();
+      assert.equal(userReads(), 1);
       assert(saved);
     }
     if (role === "branch_admin" || role === "master") {
@@ -177,6 +278,9 @@ try {
           () => document.querySelector("[name=name]")?.value === "",
         );
         assert.equal(await p.inputValue("[name=grade]"), "4");
+        assert.equal(userReads(), 1);
+        await p.fill("[name=name]", "Test Member");
+        assert.equal(await p.inputValue("[name=login]"), "test002");
         await p.click("button[title=Close]");
         await p.getByText("Bulk admission").click();
         await p.getByText("+ Add row").click();
@@ -214,7 +318,12 @@ try {
       await p.fill(".lookup input", "Other");
       await p.locator(".matches input").check();
       assert.equal(await p.locator("[name=masters]").count(), 2);
-      await p.click("button[title=Close]");
+      await p.fill("[name=name]", "New Class");
+      await p.fill("[name=time]", "08:00");
+      await p.locator("[name=days]").first().check();
+      await p.getByText("Create Batch", { exact: true }).click();
+      await p.getByText("Batch added").waitFor();
+      assert.equal(userReads(), 1);
       await p.click('aside [title="Sign out"]');
       await p.getByText("Cancel").click();
       await p.click("aside [title=Analytics]");
@@ -239,7 +348,11 @@ try {
       await p.getByText("Excel").click();
       assert((await file).suggestedFilename().endsWith(".xlsx"));
       tables.student_profiles = [];
-      await p.evaluate(() => window.dispatchEvent(new Event("focus")));
+      await p.evaluate(() => {
+        const now = Date.now();
+        Date.now = () => now + 16000;
+        window.dispatchEvent(new Event("focus"));
+      });
       await p.waitForFunction(
         () => document.querySelector(".beltCount")?.textContent === "0",
       );
@@ -262,6 +375,14 @@ try {
           }),
         );
       }
+    }
+    if (role === "main_admin") {
+      await p.setViewportSize({ width: 1300, height: 930 });
+      await p.click('aside [title="Sign out"]');
+      await p.locator('[role="dialog"] .primary').click();
+      await p.getByText("Signing out…").waitFor();
+      assert.equal(await p.locator("article h1").count(), 0);
+      await p.getByText("Welcome back").waitFor();
     }
     console.log(role, "passed");
     await p.close();
