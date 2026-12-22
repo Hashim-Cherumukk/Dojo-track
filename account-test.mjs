@@ -151,7 +151,10 @@ try {
       timeout: 60000,
     });
     if (role === "main_admin") {
-      await p.getByText("How to install").click();
+      await p.locator(".installBanner").waitFor();
+      await p.waitForTimeout(400);
+      await p.screenshot({ path: "/tmp/banner-login.png" });
+      await p.getByText("Install", { exact: true }).click();
       await p.getByText(/Open your browser menu/).waitFor();
       await p.evaluate(() => {
         const event = new Event("beforeinstallprompt", { cancelable: true });
@@ -161,7 +164,7 @@ try {
       });
       await p.getByText("Install", { exact: true }).click();
       assert(await p.evaluate(() => window.promptShown));
-      await p.locator(".installHint").waitFor({ state: "hidden" });
+      await p.locator(".installBanner").waitFor({ state: "hidden" });
       await p.getByText("Forgot password?").click();
       await p.fill("[type=email]", user.email);
       await p.click("button.primary");
@@ -173,6 +176,16 @@ try {
       await p.getByText("Password changed").waitFor();
       assert(changed);
       await p.getByText("Back to sign in").click();
+    }
+    if (role === "branch_admin") {
+      await p.getByLabel("Dismiss install reminder for seven days").click();
+      const remaining = await p.evaluate(
+        () =>
+          Number(localStorage.getItem("dojotrack.installReminder")) -
+          Date.now(),
+      );
+      assert(remaining > 6.99 * 86400000 && remaining <= 7 * 86400000);
+      await p.reload();
     }
     await p.fill("[name=username]", "username");
     await p.fill("[name=password]", "password");
@@ -193,6 +206,40 @@ try {
           q.searchParams.get("limit") === "5",
       ),
     );
+    if (role === "branch_admin") {
+      await p.waitForTimeout(2150);
+      assert.equal(await p.locator(".installBanner").count(), 0);
+      await p.click("header .profile");
+      await p.getByText("Install app", { exact: true }).click();
+      await p.locator(".installSteps").waitFor();
+      await p.click("button[title=Close]");
+    }
+    if (role === "student") {
+      await p.locator(".dashboardInstall").waitFor();
+      await p.waitForTimeout(400);
+      await p.screenshot({ path: "/tmp/banner-dashboard.png" });
+      for (const width of [320, 390, 810, 1300]) {
+        await p.setViewportSize({ width, height: 844 });
+        assert(
+          await p.evaluate(() => {
+            const b = document
+              .querySelector(".dashboardInstall")
+              .getBoundingClientRect();
+            return (
+              b.right <=
+                document
+                  .querySelector('header [title="Notifications"]')
+                  .getBoundingClientRect().left &&
+              b.bottom <=
+                document.querySelector(".heading").getBoundingClientRect().top
+            );
+          }),
+        );
+      }
+      await p.setViewportSize({ width: 390, height: 844 });
+      await p.evaluate(() => window.dispatchEvent(new Event("appinstalled")));
+      await p.locator(".dashboardInstall").waitFor({ state: "hidden" });
+    }
     const userReads = () =>
       reads.filter((q) => q.pathname.endsWith("/users")).length;
     if (role === "student") {

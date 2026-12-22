@@ -521,8 +521,8 @@ function Login() {
         >
           Forgot password?
         </button>
-        <Install />
       </section>
+      {!busy && <Install />}
     </div>
   );
 }
@@ -1370,6 +1370,9 @@ function App({ id, db, exit, reload, commit }) {
           <span>Sign out</span>
         </button>
       </aside>
+      {page === "Dashboard" && !menu && !modal && !saving && (
+        <Install dashboard />
+      )}
       <main>
         <header>
           <button
@@ -1565,6 +1568,7 @@ function App({ id, db, exit, reload, commit }) {
                 </h3>
                 <p>{u.login}</p>
                 <Photo x={u} save={save} />
+                <Install profile />
                 {u.batch && (
                   <button onClick={() => M("My training")}>My training</button>
                 )}
