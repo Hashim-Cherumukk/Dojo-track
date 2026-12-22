@@ -1,5 +1,18 @@
 export const roles = ["Main Admin", "Branch Admin", "Master", "Student"],
-  belts = "White Yellow Orange Green Blue Brown Black".split(" "),
+  belts = [
+    "White",
+    "Yellow",
+    "Blue",
+    "Purple",
+    "Green",
+    "Light Brown",
+    "Coffee Brown",
+    "Dark Brown",
+    "Deep Brown",
+    "Black",
+    "Red and white",
+    "Red",
+  ],
   days = "Sun Mon Tue Wed Thu Fri Sat".split(" ");
 export function iso(d = new Date()) {
   return new Date(+d - d.getTimezoneOffset() * 60000)
@@ -23,7 +36,8 @@ export function scope(db, u) {
   const batches = db.batches.filter(
     (x) =>
       own(x) &&
-      (u.role < 2 || (u.role === 2 ? x.master === u.id : x.id === u.batch)),
+      (u.role < 2 ||
+        (u.role === 2 ? x.masters.includes(u.id) : x.id === u.batch)),
   );
   const has = (id) => batches.some((b) => b.id === id);
   return {
@@ -33,12 +47,13 @@ export function scope(db, u) {
       (x) =>
         own(x) &&
         x.role === 2 &&
-        (u.role < 2 || batches.some((b) => b.master === x.id)),
+        (u.role < 2 || batches.some((b) => b.masters.includes(x.id))),
     ),
     students: db.users.filter(
       (x) =>
         own(x) &&
-        x.role === 3 &&
+        x.batch &&
+        !x.archived &&
         (u.role < 2 || (u.role === 2 ? has(x.batch) : x.id === u.id)),
     ),
     attendance: db.attendance.filter((x) =>
@@ -56,9 +71,12 @@ export function scope(db, u) {
         x.target === u.branch ||
         has(x.target),
     ),
-    activity: db.activity.filter(own),
+    activity: db.activity,
     accounts: db.users.filter(
-      (x) => own(x) && (u.role === 0 ? [0, 1, 2, 3] : [2, 3]).includes(x.role),
+      (x) =>
+        !x.archived &&
+        own(x) &&
+        (u.role === 0 ? [0, 1, 2, 3] : [2, 3]).includes(x.role),
     ),
   };
 }

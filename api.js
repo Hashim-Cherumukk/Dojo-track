@@ -44,19 +44,23 @@ async function list(table) {
   }
 }
 export async function readDB(id) {
-  const [us, profiles, bs, cs, marks, posts, inbox] = await Promise.all(
-    [
-      "users",
-      "student_profiles",
-      "branches",
-      "batches",
-      "attendance",
-      "announcements",
-      "messages",
-    ].map(list),
-  );
+  const [us, profiles, bs, cs, marks, posts, inbox, history, logs] =
+    await Promise.all(
+      [
+        "users",
+        "student_profiles",
+        "branches",
+        "batches",
+        "attendance",
+        "announcements",
+        "messages",
+        "belt_history",
+        "activity_log",
+      ].map(list),
+    );
+  const profileMap = new Map(profiles.map((p) => [p.user_id, p]));
   const users = us.map((x) => {
-    const p = profiles.find((y) => y.user_id === x.id) || {};
+    const p = profileMap.get(x.id) || {};
     return {
       id: x.id,
       name: x.name,
@@ -69,8 +73,8 @@ export async function readDB(id) {
       belt: p.current_belt,
       graded: p.last_grading_date,
       joined: p.join_date,
-      dept: p.college_dept_year,
-      notes: p.notes,
+      grade: p.grade,
+      archived: x.archived,
     };
   });
   const me = users.find((x) => x.id === id);
@@ -86,7 +90,7 @@ export async function readDB(id) {
   const batches = cs.map((x) => ({
     ...x,
     branch: x.branch_id,
-    master: x.master_id,
+    masters: [x.master_id, ...(x.co_masters || [])],
     time: x.time_slot.slice(0, 5),
   }));
   const attendance = marks.map((x) => ({
@@ -113,6 +117,12 @@ export async function readDB(id) {
     status: cap(x.status),
   }));
   const activity = [
+    ...logs.map((l) => ({
+      title: l.action,
+      body: [l.subject_name, l.actor_name].filter(Boolean).join(" · "),
+      at: Date.parse(l.created_at),
+      i: 3,
+    })),
     ...us.map((x) => ({
       title: "Account created",
       body: x.name,
@@ -127,23 +137,17 @@ export async function readDB(id) {
       i: 2,
       branch: x.target,
     })),
-    ...Array.from(
-      new Map(
-        marks.sort(recent).map((x) => [
-          x.batch_id + x.date,
-          {
-            title: "Attendance marked",
-            body:
-              batches.find((c) => c.id === x.batch_id)?.name + " · " + x.date,
-            at: Date.parse(x.created_at),
-            i: 0,
-            branch: x.branch_id,
-          },
-        ]),
-      ).values(),
-    ),
   ].sort((a, b) => b.at - a.at);
-  return { branches, batches, users, attendance, notices, messages, activity };
+  return {
+    branches,
+    batches,
+    users,
+    attendance,
+    notices,
+    messages,
+    activity,
+    history: history.sort(recent),
+  };
 }
 export async function checked(query) {
   const { error, data } = await query;
@@ -152,19 +156,21 @@ export async function checked(query) {
     throw Error("No records changed. Refresh and try again.");
 }
 export function record(kind, id, v, actor) {
-  if (kind === "Announcement")
+  if (kind === "Announcement") {
+    const table = client.from("announcements");
+    const fields = { title: v.title, body: v.body };
     return checked(
-      client
-        .from("announcements")
-        .insert({
-          title: v.title,
-          body: v.body,
-          scope: v.scope.toLowerCase(),
-          target_id: v.target || null,
-          created_by: actor,
-        })
-        .select("id"),
+      (id
+        ? table.update(fields).eq("id", id)
+        : table.insert({
+            ...fields,
+            scope: v.scope.toLowerCase(),
+            target_id: v.target || null,
+            created_by: actor,
+          })
+      ).select("id"),
     );
+  }
   if (kind === "Batch" || (kind === "Branch" && id)) {
     const q = client.from(kind === "Batch" ? "batches" : "branches");
     const row =
@@ -173,7 +179,8 @@ export function record(kind, id, v, actor) {
             name: v.name,
             time_slot: v.time,
             days: v.days,
-            master_id: v.master,
+            master_id: v.masters[0],
+            co_masters: v.masters.slice(1),
             branch_id: v.branch,
           }
         : {
@@ -201,4 +208,13 @@ export function recoveryAuth() {
       },
     }).auth
   );
+}
+export async function removeRecord(kind, id, confirmation) {
+  const result = await accounts({
+    action: "delete",
+    kind,
+    id,
+    values: { confirmation },
+  });
+  return result.warning;
 }

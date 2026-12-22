@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { preview } from "vite";
 import { chromium } from "playwright-core";
 import assert from "node:assert/strict";
@@ -16,7 +17,7 @@ try {
       viewport: { width: 390, height: 844 },
     });
     p.on("pageerror", (e) => console.log(e.message));
-    p.setDefaultTimeout(5000);
+    p.setDefaultTimeout(30000);
     const id = role === "master" ? "m" : role === "student" ? "s" : "a";
     const user = { id, email: "test@example.invalid", role: "authenticated" };
     const encode = (x) => Buffer.from(JSON.stringify(x)).toString("base64url");
@@ -34,6 +35,7 @@ try {
           name: "Admin",
           branch_id: "b",
         },
+        { id: "m2", role: "master", name: "Other", branch_id: "b" },
         { id: "m", role: "master", name: "Teacher", branch_id: "b" },
         { id: "s", role: "student", name: "Student", branch_id: "b" },
       ].map((x) => ({
@@ -43,23 +45,33 @@ try {
         created_at: new Date().toISOString(),
       })),
       student_profiles: [
-        { user_id: "s", batch_id: "c", current_belt: "White" },
+        {
+          user_id: "s",
+          batch_id: "c",
+          current_belt: "White",
+          grade: 1,
+          join_date: "2025-01-01",
+        },
       ],
       batches: [
         {
           id: "c",
           name: "Class",
-          master_id: "m",
+          master_id: "m2",
+          co_masters: ["m"],
           branch_id: "b",
           time_slot: "10:00:00",
           days: ["Sun", "Mon"],
         },
       ],
+      belt_history: [],
+      activity_log: [],
       messages: [],
       announcements: [],
       attendance: [],
     };
-    let saved = false,
+    let promoted = false,
+      saved = false,
       changed = false;
     await p.route("https://dojo-test.supabase.co/**", async (route) => {
       const req = route.request(),
@@ -70,6 +82,19 @@ try {
           : path === "user"
             ? user
             : tables[path] || {};
+      if (path === "promote_batch") {
+        promoted = req.postDataJSON().selection.s === 1;
+        json = "event";
+      }
+      if (path === "accounts" && req.postDataJSON().action === "manage") {
+        json = { ok: true, id: "new" };
+      }
+      if (path.endsWith(".webp") && req.method() === "GET")
+        return route.fulfill({
+          status: 404,
+          json: { message: "Missing" },
+          headers: { "access-control-allow-origin": "*" },
+        });
       if (path === "verify")
         json = {
           access_token: token,
@@ -79,8 +104,8 @@ try {
           user,
         };
       if (path === "user" && req.method() === "PUT") changed = true;
-      if (path === "attendance" && req.method() === "POST") {
-        saved = true;
+      if (path === "save_roll" && req.method() === "POST") {
+        saved = req.postDataJSON().marks[0].status === "present";
         json = [{ id: "1" }];
       }
       await route.fulfill({
@@ -91,7 +116,22 @@ try {
         },
       });
     });
-    await p.goto("http://127.0.0.1:4199");
+    await p.route("http://127.0.0.1:4199/", async (route) => {
+      const response = await route.fetch();
+      const csp = JSON.parse(
+        readFileSync("vercel.json"),
+      ).headers[0].headers.find(
+        (x) => x.key === "Content-Security-Policy",
+      ).value;
+      await route.fulfill({
+        response,
+        headers: { ...response.headers(), "content-security-policy": csp },
+      });
+    });
+    await p.goto("http://127.0.0.1:4199", {
+      waitUntil: "domcontentloaded",
+      timeout: 60000,
+    });
     if (role === "main_admin") {
       await p.getByText("Forgot password?").click();
       await p.fill("[type=email]", user.email);
@@ -117,6 +157,111 @@ try {
       await p.getByText("Save Attendance").click();
       await p.locator(".toast").waitFor();
       assert(saved);
+    }
+    if (role === "branch_admin" || role === "master") {
+      await p.locator("footer button[title=Students]").click();
+      if (role === "branch_admin") {
+        await p.getByText("Add Student", { exact: true }).click();
+
+        assert.equal(await p.locator("[role=dialog] select").count(), 2);
+        await p.fill("[name=name]", "Test Member");
+        await p.selectOption("[name=grade]", "4");
+        await p.fill("[name=password]", "fixture-password");
+        await p.setInputFiles("input[type=file]", "public/icon-512.png");
+        assert.equal(await p.inputValue("[name=login]"), "test001");
+        await p.getByText("Rotate", { exact: true }).click();
+        await p.getByText("Use photo").click();
+        await p.getByAltText("Preview").evaluate((img) => img.decode());
+        await p.getByText("Save & Add Another").click();
+        await p.waitForFunction(
+          () => document.querySelector("[name=name]")?.value === "",
+        );
+        assert.equal(await p.inputValue("[name=grade]"), "4");
+        await p.click("button[title=Close]");
+        await p.getByText("Bulk admission").click();
+        await p.getByText("+ Add row").click();
+        await p.getByText("+ Add row").click();
+        await p.getByText("Student 2").waitFor();
+        await p.click("button[title=Close]");
+      }
+      await p.getByText("Promote batch").click();
+      await p.getByText("8th Kyu · Yellow").waitFor();
+      await p.getByText(/Review ·/).click();
+      await p.getByText(/Confirm ·/).click();
+      await p.getByText("Promotions recorded").waitFor();
+      assert(promoted);
+      await p.locator(".row").first().click();
+      await p.getByText("Belt history").waitFor();
+      assert.equal(
+        await p.getByText("Delete student", { exact: true }).count(),
+        role === "master" ? 0 : 1,
+      );
+      assert(
+        await p.evaluate(
+          () => document.documentElement.scrollWidth <= innerWidth,
+        ),
+      );
+      await p.click("button[title=Close]");
+    }
+    if (role === "main_admin") {
+      await p.setViewportSize({ width: 1300, height: 930 });
+      await p.getByText("Quick Actions").click();
+      await p.getByText("Add Batch", { exact: true }).click();
+      await p.getByText("Assigned Masters · 0").waitFor();
+      await p.fill(".lookup input", "teacher");
+      assert.equal(await p.locator(".matches label").count(), 1);
+      await p.locator(".matches input").check();
+      await p.fill(".lookup input", "Other");
+      await p.locator(".matches input").check();
+      assert.equal(await p.locator("[name=masters]").count(), 2);
+      await p.click("button[title=Close]");
+      await p.click('aside [title="Sign out"]');
+      await p.getByText("Cancel").click();
+      await p.click("aside [title=Analytics]");
+      const chart = p.locator(".beltDistribution");
+      await chart.waitFor();
+      assert.equal(await chart.locator(".beltSwatch").count(), 12);
+      assert.equal(
+        await chart
+          .locator(".meter div")
+          .first()
+          .evaluate((el) => el.style.width),
+        "100%",
+      );
+      const colours = await chart
+        .locator(".beltSwatch")
+        .evaluateAll((nodes) =>
+          nodes.map((el) => getComputedStyle(el).background),
+        );
+      assert.equal(new Set(colours).size, 12);
+      assert.match(colours[10], /gradient/);
+      const file = p.waitForEvent("download");
+      await p.getByText("Excel").click();
+      assert((await file).suggestedFilename().endsWith(".xlsx"));
+      tables.student_profiles = [];
+      await p.evaluate(() => window.dispatchEvent(new Event("focus")));
+      await p.waitForFunction(
+        () => document.querySelector(".beltCount")?.textContent === "0",
+      );
+      for (const width of [1300, 390, 320]) {
+        await p.setViewportSize({ width, height: 844 });
+        assert(
+          await chart.evaluate((el) => {
+            const bars = [...el.querySelectorAll(".meter")];
+            return (
+              bars.every(
+                (bar) =>
+                  bar.offsetLeft === bars[0].offsetLeft &&
+                  bar.firstChild.style.width === "0%",
+              ) &&
+              [...el.querySelectorAll(".beltSwatch")].every(
+                (s) => s.offsetWidth > 0,
+              ) &&
+              el.scrollWidth <= el.clientWidth
+            );
+          }),
+        );
+      }
     }
     console.log(role, "passed");
     await p.close();

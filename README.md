@@ -1,5 +1,7 @@
 # DojoTrack · Supabase setup
 
+For the training release, see [upgrade and rollout instructions](TRAINING.md). New projects must also apply supabase/training.sql after the base schema.
+
 This is a fresh installation. Do not run the schema on a database that already has the old prototype schema. No browser demo accounts, sample data or passwords are imported.
 
 1. In a fresh Supabase project, open Authentication → Providers. Enable the email/password provider, disable new user signups and anonymous sign-ins, and set a minimum password length of at least 10. Leave public registration off. Members use usernames. Supabase Auth uses a private internal email identifier under the hood.

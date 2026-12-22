@@ -1,3 +1,17 @@
+import { DeleteControl, MasterPicker, team } from "./controls";
+import {
+  grades,
+  Grade,
+  Photo,
+  Avatar,
+  setPhoto,
+  History,
+  StudentCard,
+  Bulk,
+  Promotion,
+  Reports,
+  suggest,
+} from "./training";
 import { PageLoad, Count } from "./motion";
 import React, { useState } from "react";
 import { createRoot } from "react-dom/client";
@@ -461,7 +475,16 @@ function Login() {
             </p>
           )}
           <button className="primary" disabled={busy}>
-            {busy ? "Signing in…" : "Sign in"} <ArrowRight />
+            {busy ? (
+              <>
+                <span className="spin" />
+                Signing in…
+              </>
+            ) : (
+              <>
+                Sign in <ArrowRight />
+              </>
+            )}
           </button>
         </form>
         <button
@@ -581,17 +604,19 @@ function App({ id, db, exit, reload }) {
   const unread = messages.filter((x) => x.status === "Unread").length,
     now = attendance.filter((x) => x.date === today),
     groups = r ? batches : branches;
-  async function save(title, write) {
+  async function save(title, write, again) {
     if (saving) return;
     busy(true);
+    T("");
     fail("");
     try {
-      await write();
-      await reload();
+      const warning = await write();
+      const refresh = reload();
+      if (again || title === "Attendance marked") await refresh;
       R(rev + 1);
-      M("");
+      M(again || "");
       S("");
-      T(title);
+      T(typeof warning === "string" ? warning : title);
       clearTimeout(window.timer);
       window.timer = setTimeout(() => T(""), 2600);
       return true;
@@ -601,6 +626,9 @@ function App({ id, db, exit, reload }) {
     } finally {
       busy(false);
     }
+  }
+  function open(title, x = {}) {
+    M({ title, x });
   }
   function edit(kind, x = {}) {
     S("");
@@ -763,7 +791,7 @@ function App({ id, db, exit, reload }) {
                     </td>
                     <td>
                       {r
-                        ? name(masters, x.master)
+                        ? team(x, masters)
                         : masters.filter((m) => m.branch === x.id).length}
                     </td>
                     <td>
@@ -834,6 +862,19 @@ function App({ id, db, exit, reload }) {
               ["Attendance", rate(now), ClipboardCheck],
             ]}
           />
+          {u.batch && (
+            <section className="between">
+              <div>
+                <h2>My training</h2>
+                <Grade value={u.grade} />
+                <p>
+                  {name(db.batches, u.batch)} · {by(db.batches, u.batch)?.time}{" "}
+                  · {rate(db.attendance.filter((m) => m.student === u.id))}
+                </p>
+              </div>
+              <button onClick={() => M("My training")}>View history</button>
+            </section>
+          )}
           <section>
             <h2>Today’s batches</h2>
             {list.map((b) => (
@@ -865,13 +906,14 @@ function App({ id, db, exit, reload }) {
       <>
         <Stats
           list={[
-            ["Current Belt", u.belt, Medal],
+            [u.belt + " belt", grades[u.grade - 1]?.rank || "Review", Medal],
             ["Attendance", rate(attendance), ClipboardCheck],
             [
               "Since grading",
               attendance.filter(
                 (a) =>
-                  a.date > (u.graded || u.joined) && a.status === "Present",
+                  (u.graded ? a.date > u.graded : a.date >= u.joined) &&
+                  a.status === "Present",
               ).length,
               GraduationCap,
             ],
@@ -879,6 +921,9 @@ function App({ id, db, exit, reload }) {
           ]}
         />
         {schedule()}
+        <section>
+          <History x={u} db={db} />
+        </section>
         <h2>Latest notices</h2>
         {posts()}
       </>
@@ -893,7 +938,7 @@ function App({ id, db, exit, reload }) {
         </h2>
         <p>{b.days.join(" · ")}</p>
         <p>
-          Master {name(masters, b.master)} · {branches[0].name}
+          Master {team(b, masters)} · {branches[0].name}
         </p>
       </section>
     );
@@ -909,6 +954,13 @@ function App({ id, db, exit, reload }) {
           </small>
           <h3>{x.title}</h3>
           <p>{x.body}</p>
+          {(!r ||
+            (r === 1 && x.scope === "Branch" && x.target === u.branch) ||
+            (r === 2 && x.created_by === id)) && (
+            <button className="link" onClick={() => edit("Announcement", x)}>
+              Edit notice
+            </button>
+          )}
         </section>
       ))
     ) : (
@@ -927,6 +979,7 @@ function App({ id, db, exit, reload }) {
     });
     return (
       <>
+        <Reports {...{ students, batches, attendance }} />
         <Trend groups={groups} rows={attendance} />
         <div className="split">
           <section>
@@ -942,23 +995,25 @@ function App({ id, db, exit, reload }) {
                 />
               ))}
             <h3>Belt distribution</h3>
-            {belts.map((b) => {
-              let n = students.filter((x) => x.belt === b).length;
-              return (
-                <div className="between my-2" key={b}>
-                  {b}
-                  <div className="meter">
-                    <div
-                      style={{
-                        width: (n / students.length) * 100 + "%",
-                        background: b === "White" ? "#ccc" : b,
-                      }}
-                    />
-                  </div>
-                  {n}
-                </div>
-              );
-            })}
+            <ul className="beltDistribution">
+              {belts.map((belt) => {
+                const grade = grades.find((g) => g.belt === belt);
+                const count = students.filter((s) => s.belt === belt).length;
+                const percent = students.length
+                  ? (100 * count) / students.length
+                  : 0;
+                return (
+                  <li key={belt} style={{ "--belt": grade.paint }}>
+                    <span className="beltSwatch" aria-hidden="true" />
+                    <span>{belt.endsWith("Brown") ? grade.name : belt}</span>
+                    <div className="meter" aria-hidden="true">
+                      <div style={{ width: percent + "%" }} />
+                    </div>
+                    <span className="beltCount">{count}</span>
+                  </li>
+                );
+              })}
+            </ul>
           </section>
           <section>
             <h2>At-risk students</h2>
@@ -985,11 +1040,45 @@ function App({ id, db, exit, reload }) {
         Batches: batches,
         Credentials: accounts,
       }[page];
+    const pending = students.filter((s) => s.grade >= 10 && s.role === 3);
     return (
-      <Directory
-        key={page}
-        {...{ list, page, kind, branches, batches, masters, edit, r }}
-      />
+      <>
+        {page === "Students" && (
+          <div className="tools">
+            {isAdmin && (
+              <button onClick={() => M("Bulk admission")}>
+                <UserPlus />
+                Bulk admission
+              </button>
+            )}
+            <button onClick={() => open("Promote students")}>
+              <Medal />
+              Promote batch
+            </button>
+            {isAdmin && (
+              <button onClick={() => M("Archived students")}>Archive</button>
+            )}
+            {isMaster && <button onClick={() => M("Reports")}>Reports</button>}
+          </div>
+        )}
+        {page === "Students" && isAdmin && !!pending.length && (
+          <section>
+            <h2>Black belts awaiting Master approval</h2>
+            {pending.map((s) => (
+              <Row
+                key={s.id}
+                title={s.name}
+                body={grades[s.grade - 1].name}
+                click={() => open("Student profile", s)}
+              />
+            ))}
+          </section>
+        )}
+        <Directory
+          key={page}
+          {...{ list, page, kind, branches, batches, masters, edit, r, open }}
+        />
+      </>
     );
   }
   function content() {
@@ -1018,7 +1107,7 @@ function App({ id, db, exit, reload }) {
           <>
             {!isMaster && (
               <section>
-                <h2>Message {masters[0].name}</h2>
+                <h2>Message a Master</h2>
                 <form
                   onSubmit={(e) => {
                     e.preventDefault();
@@ -1032,7 +1121,7 @@ function App({ id, db, exit, reload }) {
                             category: v.category,
                             message_text: v.body,
                             student_id: id,
-                            master_id: batches[0].master,
+                            master_id: v.recipient,
                           })
                           .select("id"),
                       ),
@@ -1041,6 +1130,23 @@ function App({ id, db, exit, reload }) {
                     });
                   }}
                 >
+                  <label>
+                    Recipient
+                    <select
+                      name="recipient"
+                      required
+                      defaultValue={masters.length === 1 ? masters[0].id : ""}
+                    >
+                      <option value="">Choose a Master</option>
+                      {masters
+                        .filter((m) => m.active)
+                        .map((m) => (
+                          <option key={m.id} value={m.id}>
+                            {m.name}
+                          </option>
+                        ))}
+                    </select>
+                  </label>
                   <label>
                     Category
                     <select name="category">
@@ -1067,7 +1173,9 @@ function App({ id, db, exit, reload }) {
                   <span className="pill">{x.status}</span>
                 </div>
                 <small>
-                  {isMaster ? x.category + " · " : ""}
+                  {isMaster
+                    ? x.category + " · "
+                    : name(masters, x.master) + " · "}
                   {fmt(x.date)}
                 </small>
                 <p className="my-3">{x.body}</p>
@@ -1129,7 +1237,7 @@ function App({ id, db, exit, reload }) {
   }
   const profile = (
     <button className="profile" onClick={() => M("Profile")}>
-      <span className="avatar">{initials(u.name)}</span>
+      <Avatar x={u} refresh={rev} />
       <div>
         <b>{u.name}</b>
         <p>{roles[r]}</p>
@@ -1162,7 +1270,11 @@ function App({ id, db, exit, reload }) {
         </nav>
         <div className="grow" />
         <Art />
-        <button className="switch" title="Sign out" onClick={exit}>
+        <button
+          className="switch"
+          title="Sign out"
+          onClick={() => M("Sign out?")}
+        >
           <LogOut />
           <span>Sign out</span>
         </button>
@@ -1212,6 +1324,18 @@ function App({ id, db, exit, reload }) {
             {action}
           </div>
 
+          {page === "Dashboard" &&
+            u.batch &&
+            db.history.find((h) => h.student_id === u.id)?.reason ===
+              "Promotion" && (
+              <section className="between">
+                <div>
+                  <b>Promoted to {grades[u.grade - 1]?.name}</b>
+                  <p>{u.graded}</p>
+                </div>
+                <button onClick={() => M("My training")}>Belt history</button>
+              </section>
+            )}
           {content()}
         </article>
       </main>
@@ -1237,15 +1361,66 @@ function App({ id, db, exit, reload }) {
               <h2>
                 {typeof modal === "string"
                   ? modal
-                  : modal.kind === "Credential"
-                    ? "Manage login"
-                    : (modal.x.id ? "Edit " : "Add ") + modal.kind}
+                  : modal.title
+                    ? modal.title
+                    : modal.kind === "Credential"
+                      ? "Manage login"
+                      : (modal.x.id ? "Edit " : "Add ") + modal.kind}
               </h2>
               <button className="bare" title="Close" onClick={() => M("")}>
                 <X />
               </button>
             </div>
-            {modal === "More" ? (
+            {modal === "Sign out?" ? (
+              <>
+                <p className="my-5">
+                  Are you sure you want to sign out of DojoTrack?
+                </p>
+                <div className="tools">
+                  <button autoFocus onClick={() => M("")}>
+                    Cancel
+                  </button>
+                  <button className="primary" onClick={exit}>
+                    Sign out
+                  </button>
+                </div>
+              </>
+            ) : modal.title === "Student profile" ? (
+              <StudentCard
+                {...{ x: modal.x, u, db, save, edit, open, Calendar }}
+              />
+            ) : modal.title === "Promote students" ? (
+              <Promotion
+                {...{ x: modal.x, students, batches, u, attendance, save }}
+              />
+            ) : modal === "Bulk admission" ? (
+              <Bulk {...{ branches, batches, db, r, save }} />
+            ) : modal === "Reports" ? (
+              <Reports {...{ students, batches, attendance }} />
+            ) : modal === "Archived students" ? (
+              <>
+                {db.users
+                  .filter((x) => x.archived)
+                  .map((x) => (
+                    <Row
+                      key={x.id}
+                      title={x.name}
+                      body={x.login}
+                      click={() => open("Student profile", x)}
+                    />
+                  ))}
+                {!db.users.some((x) => x.archived) && (
+                  <p>No archived students.</p>
+                )}
+              </>
+            ) : modal === "My training" ? (
+              <>
+                <History x={u} db={db} />
+                <Calendar
+                  rows={db.attendance.filter((m) => m.student === u.id)}
+                />
+              </>
+            ) : modal === "More" ? (
               <nav>{nav.map(navButton)}</nav>
             ) : modal === "Profile" ? (
               <>
@@ -1253,7 +1428,11 @@ function App({ id, db, exit, reload }) {
                   {u.name} · {roles[r]}
                 </h3>
                 <p>{u.login}</p>
-                <button className="mt-5" onClick={exit}>
+                <Photo x={u} save={save} />
+                {u.batch && (
+                  <button onClick={() => M("My training")}>My training</button>
+                )}
+                <button className="mt-5" onClick={() => M("Sign out?")}>
                   <LogOut />
                   Sign out
                 </button>
@@ -1267,18 +1446,25 @@ function App({ id, db, exit, reload }) {
                 />
               ))
             ) : modal === "Notifications" ? (
-              posts()
+              <>
+                {u.batch && <History x={u} db={db} />}
+                {posts()}
+              </>
             ) : (
               <Editor
-                {...{ ...modal, branches, batches, masters, save, r, u }}
+                key={modal.again || modal.kind}
+                {...{ db, ...modal, branches, batches, masters, save, r, u }}
               />
             )}
           </section>
         </div>
       )}
       {saving && (
-        <div className="overlay" role="status">
-          <section>Saving…</section>
+        <div className="saving">
+          <div className="toast" role="status">
+            <span className="spin" />
+            Saving…
+          </div>
         </div>
       )}
       {problem && (
@@ -1319,7 +1505,17 @@ function Row({ title, body, click, children }) {
     </div>
   );
 }
-function Directory({ list, page, kind, branches, batches, masters, edit, r }) {
+function Directory({
+  open,
+  list,
+  page,
+  kind,
+  branches,
+  batches,
+  masters,
+  edit,
+  r,
+}) {
   let [f, F] = useState({}),
     student = kind === "Student",
     cred = kind === "Credential";
@@ -1392,35 +1588,62 @@ function Directory({ list, page, kind, branches, batches, masters, edit, r }) {
             x.location,
             x.branch && name(branches, x.branch),
             student && name(batches, x.batch),
-            student && x.belt + " belt",
-            x.master && name(masters, x.master),
+            student && (grades[x.grade - 1]?.name || x.belt),
+            x.masters && team(x, masters),
             x.time,
             x.days?.join(" "),
           ]
             .filter(Boolean)
             .join(" · ")}
-          click={() => edit(kind, x)}
+          click={() => (student ? open("Student profile", x) : edit(kind, x))}
         >
+          {kind === "Batch" && (
+            <button
+              onClick={(e) => {
+                e.stopPropagation();
+                open("Promote students", x);
+              }}
+            >
+              Promote
+            </button>
+          )}
+          {x.login && <Avatar key={x.id} x={x} />}
           {x.active !== undefined && <Badge x={x} />}
         </Row>
       ))}
     </section>
   );
 }
-function Editor({ kind, x, branches, batches, masters, save, r, u }) {
+function Editor({
+  db,
+  again,
+  kind,
+  x,
+  branches,
+  batches,
+  masters,
+  save,
+  r,
+  u,
+}) {
   let branch = kind === "Branch",
     batch = kind === "Batch",
     student = kind === "Student",
     post = kind === "Announcement",
     cred = kind === "Credential",
     fresh = !x.id;
-  let [b, B] = useState(x.branch || branches[0]?.id),
+  const [picture, pickPhoto] = useState(undefined),
+    [fullName, setName] = useState(""),
+    [custom, setCustom] = useState(null);
+  let [b, B] = useState(r ? u.branch : x.branch || branches[0]?.id),
     [err, E] = useState("");
   let field = (k, label, type = "text", required = true, val = x[k]) => (
     <label>
       {label}
       <input
         name={k}
+        onChange={k === "name" ? (e) => setName(e.target.value) : undefined}
+        autoFocus={!!again && k === "name"}
         type={type}
         minLength={type === "password" ? 10 : undefined}
         autoComplete={type === "password" ? "new-password" : "off"}
@@ -1448,11 +1671,16 @@ function Editor({ kind, x, branches, batches, masters, save, r, u }) {
   );
   function submit(e) {
     e.preventDefault();
+    if (e.target.dataset.photo)
+      return E("Finish cropping or cancel the photo before saving.");
     let form = new FormData(e.target),
       v = Object.fromEntries(form);
     if (v.login) v.login = v.login.trim();
     if (!v.password) delete v.password;
     if (batch) {
+      v.masters = form.getAll("masters");
+      if (!v.masters.length) return E("Select at least one Master.");
+      delete v.search;
       v.days = form.getAll("days");
       if (!v.days.length) return E("Select training days.");
     }
@@ -1460,8 +1688,8 @@ function Editor({ kind, x, branches, batches, masters, save, r, u }) {
       if (v.target === "global") v.target = "";
       let target = v.target,
         scope = !target ? "Global" : by(branches, target) ? "Branch" : "Batch";
-      return save("Announcement posted", () =>
-        record(kind, null, { ...v, scope }, u.id),
+      return save(fresh ? "Announcement posted" : "Announcement updated", () =>
+        record(kind, x.id, { ...v, scope }, u.id),
       );
     }
     if (!batch) v.active = x.id === u.id ? true : form.has("active");
@@ -1470,159 +1698,230 @@ function Editor({ kind, x, branches, batches, masters, save, r, u }) {
       !fresh &&
       kind === "Master" &&
       b !== x.branch &&
-      batches.some((c) => c.master === x.id)
+      batches.some((c) => c.masters.includes(x.id))
     )
       return E("Assign this master’s batches to another master first.");
-    save((cred ? "Login" : kind) + (fresh ? " added" : " updated"), () =>
-      record(kind, x.id, v, u.id),
+    const more = e.nativeEvent.submitter?.value === "again";
+    const next = more
+      ? {
+          kind: "Student",
+          again: crypto.randomUUID(),
+          x: { branch: b, batch: v.batch, joined: v.joined, grade: v.grade },
+        }
+      : null;
+    save(
+      (cred ? "Login" : kind) + (fresh ? " added" : " updated"),
+      async () => {
+        const result = await record(kind, x.id, v, u.id);
+        if (picture || (!fresh && picture === null)) {
+          try {
+            let target = x.id || result?.id;
+            if (!target) {
+              const found = await client
+                .from("users")
+                .select("id")
+                .eq("login_id", v.login.toLowerCase())
+                .single();
+              target = found.data?.id;
+            }
+            if (!target) throw Error();
+            await setPhoto(target, picture);
+          } catch {
+            return "Account saved. Retry photo from the profile.";
+          }
+        }
+      },
+      next,
     );
   }
   return (
-    <form onSubmit={submit}>
-      {cred ? (
-        <h3>
-          {x.name} · {x.login}
-        </h3>
-      ) : post ? (
-        <>
-          {pick(
-            "target",
-            "Audience",
-            r === 2
-              ? batches
-              : r
-                ? branches
-                : [{ id: "global", name: "All Branches" }, ...branches],
-          )}
-          {field("title", "Title")}
-          <label>
-            Notice
-            <textarea required name="body" />
-          </label>
-        </>
-      ) : (
-        <>
-          {r !== 2 && field("name", "Name")}
-          {branch && (
-            <>
-              {field("location", "Location")}
-              {fresh && (
-                <>
-                  <h3>Branch Admin</h3>
-                  {field("admin", "Admin name")}
-                </>
+    <>
+      {" "}
+      <form onSubmit={submit}>
+        {cred ? (
+          <h3>
+            {x.name} · {x.login}
+          </h3>
+        ) : post ? (
+          <>
+            {fresh &&
+              pick(
+                "target",
+                "Audience",
+                r === 2
+                  ? batches
+                  : r
+                    ? branches
+                    : [{ id: "global", name: "All Branches" }, ...branches],
               )}
-            </>
-          )}
-          {!branch && r < 2 && (
+            {field("title", "Title")}
             <label>
-              Branch
-              <select
-                disabled={batch && !fresh}
-                required
-                value={b}
-                onChange={(e) => B(e.target.value)}
-              >
-                {branches.map((z) => (
-                  <option key={z.id} value={z.id}>
-                    {z.name}
-                  </option>
-                ))}
-              </select>
+              Notice
+              <textarea required name="body" defaultValue={x.body} />
             </label>
-          )}
-          {batch && (
-            <>
-              {pick(
-                "master",
-                "Master",
-                masters.filter((m) => m.branch === b),
-              )}
-              {field("time", "Class time", "time")}
-              <div className="flex flex-wrap gap-3">
-                {days.map((d) => (
-                  <label key={d}>
-                    <input
-                      type="checkbox"
-                      name="days"
-                      defaultChecked={x.days?.includes(d)}
-                      value={d}
-                    />
-                    {d}
-                  </label>
-                ))}
-              </div>
-            </>
-          )}
-          {!batch && !branch && r < 2 && field("phone", "Phone", "tel", false)}
-          {student && (
-            <>
-              {r < 2 && (
-                <>
-                  {pick(
-                    "batch",
-                    "Batch",
-                    batches.filter((c) => c.branch === b),
-                  )}
-                  {field("dept", "Department & year")}
-                  {field(
-                    "joined",
-                    "Join date",
-                    "date",
-                    true,
-                    x.joined || today,
-                  )}
-                </>
-              )}
-              {pick("belt", "Belt", belts)}
-              {field("graded", "Last grading", "date", false)}
+          </>
+        ) : (
+          <>
+            {r !== 2 && field("name", "Name")}
+            {branch && (
+              <>
+                {field("location", "Location")}
+                {fresh && (
+                  <>
+                    <h3>Branch Admin</h3>
+                    {field("admin", "Admin name")}
+                  </>
+                )}
+              </>
+            )}
+            {!branch && r === 0 && (
               <label>
-                Progress notes
-                <textarea name="notes" defaultValue={x.notes} />
+                Branch
+                <select
+                  disabled={batch && !fresh}
+                  required
+                  value={b}
+                  onChange={(e) => B(e.target.value)}
+                >
+                  {branches.map((z) => (
+                    <option key={z.id} value={z.id}>
+                      {z.name}
+                    </option>
+                  ))}
+                </select>
               </label>
-            </>
-          )}
-        </>
+            )}
+            {batch && (
+              <>
+                <MasterPicker
+                  key={b}
+                  initial={x.masters}
+                  choices={masters.filter(
+                    (m) => m.branch === b && (!x.id || m.batch !== x.id),
+                  )}
+                />
+                {field("time", "Class time", "time")}
+                <div className="flex flex-wrap gap-3">
+                  {days.map((d) => (
+                    <label key={d}>
+                      <input
+                        type="checkbox"
+                        name="days"
+                        defaultChecked={x.days?.includes(d)}
+                        value={d}
+                      />
+                      {d}
+                    </label>
+                  ))}
+                </div>
+              </>
+            )}
+            {!batch &&
+              !branch &&
+              r < 2 &&
+              field("phone", "Phone (optional)", "tel", false)}
+            {student && (
+              <>
+                {r < 2 && (
+                  <>
+                    {pick(
+                      "batch",
+                      "Batch",
+                      batches.filter((c) => c.branch === b),
+                    )}
+
+                    {field(
+                      "joined",
+                      "Join date",
+                      "date",
+                      true,
+                      x.joined || today,
+                    )}
+                  </>
+                )}
+                {fresh && (
+                  <>
+                    {pick("grade", "Initial grade", grades)}
+                    {field("graded", "Last grading (optional)", "date", false)}
+                  </>
+                )}
+              </>
+            )}
+          </>
+        )}
+        {!post && !batch && (
+          <>
+            {(fresh || !branch) && (
+              <>
+                <Photo x={fresh ? undefined : x} onPick={pickPhoto} />
+                {student && fresh ? (
+                  <label>
+                    Username
+                    <input
+                      name="login"
+                      autoComplete="off"
+                      required
+                      value={custom ?? suggest(db.users, fullName)}
+                      placeholder="Suggested from the first name"
+                      onChange={(e) => setCustom(e.target.value)}
+                    />
+                    {custom !== null && (
+                      <button
+                        type="button"
+                        className="link"
+                        onClick={() => setCustom(null)}
+                      >
+                        Use suggestion
+                      </button>
+                    )}
+                  </label>
+                ) : (
+                  field("login", "Username")
+                )}
+                {field(
+                  "password",
+                  fresh
+                    ? "Password (10+ characters)"
+                    : "New password (optional, 10+ characters)",
+                  "password",
+                  fresh,
+                  "",
+                )}
+              </>
+            )}
+            {x.id !== u.id && (
+              <label className="flex gap-2">
+                <input
+                  type="checkbox"
+                  defaultChecked={x.active ?? true}
+                  name="active"
+                />
+                Active {branch ? "branch" : "login"}
+              </label>
+            )}
+          </>
+        )}
+        {err && <p className="text-red-700">{err}</p>}
+        <button className="primary">
+          {fresh
+            ? post
+              ? "Post announcement"
+              : branch
+                ? "Create branch & admin"
+                : "Create " + kind
+            : "Save changes"}
+        </button>
+        {student && fresh && (
+          <button type="submit" value="again">
+            <UserPlus />
+            Save &amp; Add Another
+          </button>
+        )}
+      </form>
+      {batch && !fresh && r < 2 && (
+        <DeleteControl kind="Batch" x={x} save={save} />
       )}
-      {!post && !batch && (
-        <>
-          {(fresh || !branch) && (
-            <>
-              {field("login", "Username")}
-              {field(
-                "password",
-                fresh
-                  ? "Password (10+ characters)"
-                  : "New password (optional, 10+ characters)",
-                "password",
-                fresh,
-                "",
-              )}
-            </>
-          )}
-          {x.id !== u.id && (
-            <label className="flex gap-2">
-              <input
-                type="checkbox"
-                defaultChecked={x.active ?? true}
-                name="active"
-              />
-              Active {branch ? "branch" : "login"}
-            </label>
-          )}
-        </>
-      )}
-      {err && <p className="text-red-700">{err}</p>}
-      <button className="primary">
-        {fresh
-          ? post
-            ? "Post announcement"
-            : branch
-              ? "Create branch & admin"
-              : "Create " + kind
-          : "Save changes"}
-      </button>
-    </form>
+    </>
   );
 }
 function Mat({ batches, students, attendance, save, u, initial }) {
@@ -1634,7 +1933,14 @@ function Mat({ batches, students, attendance, save, u, initial }) {
       attendance.find(
         (x) => x.student === s.id && x.date === date && x.batch === batch,
       ),
-    get = (s) => draft[s.id] || exists(s) || {};
+    get = (s) => draft[s.id] || exists(s) || {},
+    mark = (s, status) => ({
+      status,
+      prior: draft[s.id] ? draft[s.id].prior : exists(s)?.status || null,
+    }),
+    changes = roster.filter(
+      (s) => draft[s.id] && draft[s.id].prior !== draft[s.id].status,
+    );
   return (
     <section>
       <div className="flex flex-wrap gap-3">
@@ -1663,11 +1969,7 @@ function Mat({ batches, students, attendance, save, u, initial }) {
         />
         <button
           onClick={() =>
-            F(
-              Object.fromEntries(
-                roster.map((s) => [s.id, { ...get(s), status: "Present" }]),
-              ),
-            )
+            F(Object.fromEntries(roster.map((s) => [s.id, mark(s, "Present")])))
           }
         >
           <Check />
@@ -1677,13 +1979,18 @@ function Mat({ batches, students, attendance, save, u, initial }) {
       {!roster.length && <p>No students assigned.</p>}
       {roster.map((s) => (
         <div className="mat" key={s.id}>
-          <b>{s.name}</b>
+          <Avatar x={s} />
+          <b>
+            {s.name}
+            <br />
+            <Grade value={s.grade} fallback={s.belt} />
+          </b>
           <div className="flex gap-1">
             {states.map((status) => (
               <button
                 key={status}
                 className={get(s).status === status ? status : ""}
-                onClick={() => F({ ...draft, [s.id]: { ...get(s), status } })}
+                onClick={() => F({ ...draft, [s.id]: mark(s, status) })}
               >
                 {status}
               </button>
@@ -1696,26 +2003,30 @@ function Mat({ batches, students, attendance, save, u, initial }) {
         disabled={
           !date ||
           date > today ||
-          !roster.length ||
+          !changes.length ||
           roster.some((s) => !get(s).status)
         }
         onClick={() => {
-          const rows = roster.map((s) => ({
+          const marks = changes.map((s) => ({
             student_id: s.id,
-            batch_id: batch,
-            branch_id: u.branch,
-            date,
-            status: get(s).status.toLowerCase(),
-            marked_by: u.id,
+            status: draft[s.id].status.toLowerCase(),
+            prior: draft[s.id].prior?.toLowerCase() ?? null,
           }));
-          save("Attendance marked", () =>
-            checked(
-              client
-                .from("attendance")
-                .upsert(rows, { onConflict: "student_id,batch_id,date" })
-                .select("id"),
-            ),
-          ).then((ok) => {
+          save("Attendance marked", async () => {
+            const { error } = await client.rpc("save_roll", {
+              class_id: batch,
+              lesson: date,
+              marks,
+            });
+            if (error?.code === "PT409")
+              throw Error(
+                "Attendance changed. Refresh the page and review the latest marks before saving.",
+              );
+            if (error)
+              throw Error(
+                "Could not save attendance. Check your access and connection.",
+              );
+          }).then((ok) => {
             if (ok) F({});
           });
         }}

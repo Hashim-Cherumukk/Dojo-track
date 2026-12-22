@@ -116,4 +116,163 @@ await count("users", 1);
 await as(5);
 await count("attendance", 0);
 console.log("RLS and account checks passed");
+await db.exec(
+  "reset role;create schema storage;create table storage.buckets(id text,name text,public boolean,file_size_limit int,allowed_mime_types text[]); create table storage.objects(bucket_id text,name text)",
+);
+await db.exec(readFileSync("supabase/training.sql", "utf8"));
+await as(3);
+function promote(grade, day = 0) {
+  return db.exec(
+    `select promote_batch(${id(1)},current_date-${day},jsonb_build_object(${id(5)}::text,${grade}))`,
+  );
+}
+await promote(1);
+await assert.rejects(promote(1));
+await assert.rejects(
+  db.exec("select student_action(" + id(5) + ",'Approve Master')"),
+);
+await as(4);
+await assert.rejects(promote(2));
+await as(0);
+await db.exec(
+  "select undo_grading(event_id) from belt_history where reason='Promotion'",
+);
+await db.exec(
+  "reset role;update users set is_active=true;update student_profiles set grade=9 where user_id=" +
+    id(5),
+);
+await as(3);
+await promote(9);
+await as(1);
+await db.exec("select student_action(" + id(5) + ",'Approve Master')");
+await as(5);
+await assert.rejects(promote(10));
+await count("attendance", 1);
+await as(2);
+await db.exec("select student_action(" + id(6) + ",'Archive')");
+await as(6);
+await count("users", 0);
+await as(2);
+await db.exec("select student_action(" + id(6) + ",'Restore')");
+console.log("Grading, correction, approval and archive passed");
+await db.exec("reset role; insert into auth.users(id) values(" + id(8) + ")");
+await manage(
+  1,
+  8,
+  {
+    login: "trainee",
+    name: "Trainee",
+    active: true,
+    batch: id(1).slice(1, -1),
+    branch: id(1).slice(1, -1),
+    grade: "3",
+  },
+  "Student",
+  true,
+);
+await as(3);
+await assert.rejects(
+  db.exec(
+    `select promote_batch(${id(1)},current_date,jsonb_build_object(${id(8)}::text,3,${id(6)}::text,1))`,
+  ),
+);
+assert.equal(
+  (await db.query("select grade from student_profiles where user_id=" + id(8)))
+    .rows[0].grade,
+  3,
+);
+await as(5);
+await count("student_profiles", 1);
+await count("users", 2);
+await assert.rejects(
+  db.exec(
+    `select promote_batch(${id(1)},current_date,jsonb_build_object(${id(8)}::text,3))`,
+  ),
+);
+await as(1);
+await db.exec(
+  `select promote_batch(${id(1)},current_date,jsonb_build_object(${id(8)}::text,3))`,
+);
+await as(8);
+await count("belt_history", 2);
+assert.equal(
+  (await db.query("select current_belt from student_profiles")).rows[0]
+    .current_belt,
+  "Purple",
+);
+await count("activity_log", 0);
+await as(4);
+await count("belt_history", 1);
+console.log("Admission, grade mapping and training roster isolation passed");
+
+await db.exec("reset role");
+await db.exec(readFileSync("supabase/teams.sql", "utf8"));
+await db.exec(`insert into auth.users(id) values(${id(9)}),(${id(10)})`);
+const local = id(1).slice(1, -1);
+await manage(
+  1,
+  9,
+  { login: "second", name: "Second", branch: local },
+  "Master",
+  true,
+);
+await manage(
+  1,
+  10,
+  { login: "unused", name: "Unused", branch: local, batch: local },
+  "Student",
+  true,
+);
+await as(1);
+const team = (i) =>
+  db.exec(
+    `update batches set co_masters=array[${id(i)}::uuid] where id=${id(1)}`,
+  );
+for (const i of [3, 4, 5, 8]) await assert.rejects(team(i));
+await team(9);
+await as(9);
+await count("student_profiles", 3);
+await count("batches", 1);
+await count("messages", 0);
+await db.exec(
+  `insert into attendance(branch_id,batch_id,student_id,date,status,marked_by) values(${id(1)},${id(1)},${id(8)},current_date,'present',${id(9)})`,
+);
+const roll = (prior, status) =>
+  db.exec(
+    `select save_roll(${id(1)},current_date,'${JSON.stringify([{ student_id: id(8).slice(1, -1), prior, status }])}')`,
+  );
+await roll("present", "excused");
+await as(3);
+await assert.rejects(roll("present", "absent"), { code: "PT409" });
+await assert.rejects(roll(null, "absent"), { code: "PT409" });
+await roll("excused", "present");
+await assert.rejects(db.exec("delete from attendance"));
+await as(8);
+await count("users", 3);
+await db.exec(
+  `insert into messages(student_id,master_id,category,message_text) values(${id(8)},${id(9)},'General','Hi')`,
+);
+await as(9);
+await count("messages", 1);
+const remove = (a, t, n, k = "Student") =>
+  db.exec(`select remove_unused(${id(a)},'${k}',${id(t)},'${n}')`);
+await assert.rejects(remove(1, 10, "Unused"));
+await assert.rejects(db.exec("select * from account_identity('second')"));
+await db.exec(
+  `reset role;insert into batches values(${id(10)},${id(1)},'Empty',${id(3)},'{Mon}','08:00');set role service_role`,
+);
+await manage(9, 10, { login: "unused2" });
+await assert.rejects(remove(2, 10, "Unused"));
+await assert.rejects(remove(9, 10, "Unused"));
+await assert.rejects(remove(1, 10, "Incorrect"));
+await assert.rejects(remove(1, 8, "Trainee"), /foreign key/);
+await assert.rejects(remove(0, 1, "Morning", "Batch"), { code: "23503" });
+await remove(1, 10, "Unused");
+await remove(0, 10, "Empty", "Batch");
+await db.exec("reset role");
+await count("users where id=" + id(10), 0);
+await count("batches where id=" + id(10), 0);
+console.log(
+  "Shared roster, private recipients and protected admin deletion passed",
+);
 await db.close();
