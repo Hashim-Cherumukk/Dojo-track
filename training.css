@@ -343,3 +343,39 @@ button.danger {
   font-variant-numeric: tabular-nums;
   font-weight: 550;
 }
+.installHint {
+  margin-top: 18px;
+  padding: 12px 0 0;
+  border-top: 1px solid var(--line);
+  display: grid;
+  align-items: center;
+  grid-template-columns: auto 1fr auto auto;
+  gap: 7px;
+  color: #505c70;
+  font-size: 12px;
+  line-height: 1.45;
+}
+.installHint button {
+  padding: 4px;
+  font-size: 12px;
+  min-height: 36px;
+  gap: 4px;
+}
+.installHint p {
+  grid-column: 1 / -1;
+}
+@media (max-width: 420px) {
+  .installHint {
+    grid-template-columns: auto 1fr auto;
+    row-gap: 0;
+  }
+  .installHint .link {
+    grid-row: 2;
+    grid-column: 2;
+    justify-self: start;
+  }
+  .installHint .bare {
+    grid-column: 3;
+    grid-row: 1 / 3;
+  }
+}

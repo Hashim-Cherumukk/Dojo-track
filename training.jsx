@@ -130,7 +130,15 @@ export function Photo({ x, onPick, save }) {
       onPick(blob);
       P(blob ? URL.createObjectURL(blob) : "");
     } else
-      save(blob ? "Photo saved" : "Photo removed", () => setPhoto(x.id, blob));
+      save(blob ? "Photo saved" : "Photo removed", async () => {
+        await setPhoto(x.id, blob);
+        return {
+          update: (old) => ({
+            ...old,
+            photoVersion: (old.photoVersion || 0) + 1,
+          }),
+        };
+      });
   }
   return (
     <div>
@@ -256,15 +264,14 @@ export function History({ x, db, save, admin = false }) {
               .join(" · ")}
           </p>
           {admin &&
+            h.groupSize > 0 &&
             !h.reversed &&
             h.reason === "Promotion" &&
             x.grade === h.grade &&
             x.graded === h.graded_on && (
               <button
                 onClick={() => {
-                  const n = db.history.filter(
-                    (e) => e.event_id === h.event_id,
-                  ).length;
+                  const n = h.groupSize;
                   if (
                     confirm(
                       "Reverse this entire grading for " +
@@ -277,8 +284,7 @@ export function History({ x, db, save, admin = false }) {
                     );
                 }}
               >
-                Reverse grading (
-                {db.history.filter((e) => e.event_id === h.event_id).length})
+                Reverse grading ({h.groupSize})
               </button>
             )}
         </div>
@@ -669,15 +675,16 @@ export function Reports({ students, batches, attendance }) {
     (x) => (!batch || x.batch === batch) && (!belt || x.belt === belt),
   );
   const selected = roster.filter((s) => !person || s.id === person);
+  const byStudent = new Map();
+  for (const m of attendance) {
+    if (!m.date.startsWith(month) || (batch && batch !== m.batch)) continue;
+    if (!byStudent.has(m.student)) byStudent.set(m.student, []);
+    byStudent.get(m.student).push(m);
+  }
   const rows = selected.map((s) => {
-    const a = attendance
-      .filter(
-        (m) =>
-          m.student === s.id &&
-          m.date.startsWith(month) &&
-          (!batch || batch === m.batch),
-      )
-      .sort((a, b) => a.date.localeCompare(b.date));
+    const a = (byStudent.get(s.id) || []).sort((a, b) =>
+      a.date.localeCompare(b.date),
+    );
     return [
       s.name,
       batches.find((c) => c.id === s.batch)?.name || "",

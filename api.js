@@ -30,34 +30,124 @@ export async function login(login, password) {
   if (error) throw error;
 }
 const cap = (s) => s[0].toUpperCase() + s.slice(1);
-async function list(table) {
+const fields = {
+  users: "id,name,role,branch_id,phone,is_active,login_id,created_at,archived",
+  student_profiles:
+    "user_id,batch_id,current_belt,last_grading_date,join_date,grade",
+  attendance: "student_id,date,branch_id,batch_id,status",
+  activity_log: "id,action,subject_name,actor_name,created_at",
+};
+async function list(table, filter = (q) => q, signal) {
   const rows = [];
-  for (;;) {
-    const { data, error, count } = await client
-      .from(table)
-      .select("*", { count: "exact" })
+  let total;
+  do {
+    const q = filter(
+      client
+        .from(table)
+        .select(fields[table] || "*", rows.length ? {} : { count: "exact" }),
+    )
       .order(table === "student_profiles" ? "user_id" : "id")
       .range(rows.length, rows.length + 999);
+    if (signal) q.abortSignal(signal);
+    const { data, error, count } = await q;
     if (error) throw error;
+    total ??= count;
+    if (!data.length) break;
     rows.push(...data);
-    if (!data.length || rows.length >= count) return rows;
-  }
+  } while (rows.length < total);
+  return rows;
 }
-export async function readDB(id) {
-  const [us, profiles, bs, cs, marks, posts, inbox, history, logs] =
-    await Promise.all(
-      [
-        "users",
-        "student_profiles",
-        "branches",
-        "batches",
-        "attendance",
-        "announcements",
+const mapMark = (x) => ({
+  student: x.student_id,
+  date: x.date,
+  branch: x.branch_id,
+  batch: x.batch_id,
+  status: cap(x.status),
+});
+export async function readMarks(filter, signal) {
+  return (await list("attendance", filter, signal)).map(mapMark);
+}
+export async function profileDetails(student, admin, signal) {
+  const [attendance, history] = await Promise.all([
+    readMarks((q) => q.eq("student_id", student), signal),
+    list("belt_history", (q) => q.eq("student_id", student), signal),
+  ]);
+  history.sort((a, b) => b.created_at.localeCompare(a.created_at));
+  // Undo applies to the whole event. Get that event's size without fetching other profiles.
+  if (admin) {
+    const latest = history.find((h) => h.reason === "Promotion" && !h.reversed);
+    if (latest) {
+      const { error, count } = await client
+        .from("belt_history")
+        .select("id", { head: true, count: "exact" })
+        .eq("event_id", latest.event_id)
+        .abortSignal(signal);
+      if (error) throw error;
+      latest.groupSize = count;
+    }
+  }
+  return { attendance, history };
+}
+export const activityRow = (l) => ({
+  title: l.action,
+  body: [l.subject_name, l.actor_name].filter(Boolean).join(" · "),
+  at: Date.parse(l.created_at),
+  i: 3,
+});
+export async function activityPage(start, size, signal) {
+  const q = client
+    .from("activity_log")
+    .select(fields.activity_log)
+    .order("created_at", { ascending: false })
+    .order("id")
+    .range(start, start + size - 1);
+  if (signal) q.abortSignal(signal);
+  const { data, error } = await q;
+  if (error) throw error;
+  return data.map(activityRow);
+}
+const branchRow = (x) => ({ ...x, active: x.status === "active" });
+const batchRow = (x) => ({
+  ...x,
+  branch: x.branch_id,
+  masters: [x.master_id, ...(x.co_masters || [])],
+  time: x.time_slot.slice(0, 5),
+});
+const messageRow = (x) => ({
+  ...x,
+  date: iso(new Date(x.created_at)),
+  master: x.master_id,
+  student: x.student_id,
+  body: x.message_text,
+  reply: x.reply_text,
+  status: cap(x.status),
+});
+const noticeRow = (x) => ({
+  ...x,
+  date: iso(new Date(x.created_at)),
+  target: x.target_id,
+  scope: cap(x.scope),
+});
+export async function readDB(id, signal) {
+  const [us, profiles, bs, cs, attendance, posts, inbox, history, logs] =
+    await Promise.all([
+      list("users", undefined, signal),
+      list("student_profiles", undefined, signal),
+      list("branches", undefined, signal),
+      list("batches", undefined, signal),
+      readMarks(
+        (q) => q.or("date.eq." + iso() + ",student_id.eq." + id),
+        signal,
+      ),
+      list("announcements", undefined, signal),
+      list(
         "messages",
-        "belt_history",
-        "activity_log",
-      ].map(list),
-    );
+        (q) => q.or("master_id.eq." + id + ",student_id.eq." + id),
+        signal,
+      ),
+      list("belt_history", (q) => q.eq("student_id", id), signal),
+      activityPage(0, 5, signal),
+    ]);
   const profileMap = new Map(profiles.map((p) => [p.user_id, p]));
   const users = us.map((x) => {
     const p = profileMap.get(x.id) || {};
@@ -86,43 +176,12 @@ export async function readDB(id) {
     throw Error(
       "This account is inactive or incomplete. Contact your administrator.",
     );
-  const branches = bs.map((x) => ({ ...x, active: x.status === "active" }));
-  const batches = cs.map((x) => ({
-    ...x,
-    branch: x.branch_id,
-    masters: [x.master_id, ...(x.co_masters || [])],
-    time: x.time_slot.slice(0, 5),
-  }));
-  const attendance = marks.map((x) => ({
-    student: x.student_id,
-    date: x.date,
-    branch: x.branch_id,
-    batch: x.batch_id,
-    status: cap(x.status),
-  }));
+  const branches = bs.map(branchRow);
+  const batches = cs.map(batchRow);
   const recent = (a, b) => b.created_at.localeCompare(a.created_at);
-  const notices = posts.sort(recent).map((x) => ({
-    ...x,
-    date: iso(new Date(x.created_at)),
-    target: x.target_id,
-    scope: cap(x.scope),
-  }));
-  const messages = inbox.sort(recent).map((x) => ({
-    ...x,
-    date: iso(new Date(x.created_at)),
-    master: x.master_id,
-    student: x.student_id,
-    body: x.message_text,
-    reply: x.reply_text,
-    status: cap(x.status),
-  }));
-  const activity = [
-    ...logs.map((l) => ({
-      title: l.action,
-      body: [l.subject_name, l.actor_name].filter(Boolean).join(" · "),
-      at: Date.parse(l.created_at),
-      i: 3,
-    })),
+  const notices = posts.sort(recent).map(noticeRow);
+  const messages = inbox.sort(recent).map(messageRow);
+  const events = [
     ...us.map((x) => ({
       title: "Account created",
       body: x.name,
@@ -131,6 +190,7 @@ export async function readDB(id) {
       branch: x.branch_id,
     })),
     ...notices.map((x) => ({
+      noticeId: x.id,
       title: "Announcement posted",
       body: x.title,
       at: Date.parse(x.created_at),
@@ -145,21 +205,57 @@ export async function readDB(id) {
     attendance,
     notices,
     messages,
-    activity,
+    events,
+    activity: [...logs, ...events.slice(0, 5)].sort((a, b) => b.at - a.at),
     history: history.sort(recent),
   };
 }
-export async function checked(query) {
+// Apply the row returned by Postgres after RLS and triggers have run.
+export async function saveRow(query, collection) {
   const { error, data } = await query;
   if (error) throw Error("Unable to save. Check your access and connection.");
   if (Array.isArray(data) && !data.length)
     throw Error("No records changed. Refresh and try again.");
+  const format = {
+    messages: messageRow,
+    notices: noticeRow,
+    batches: batchRow,
+    branches: branchRow,
+  }[collection];
+  const saved = format(data[0]);
+  return {
+    update: (old) => {
+      const prev = old[collection];
+      const rows = prev.some((x) => x.id === saved.id)
+        ? prev.map((x) => (x.id === saved.id ? saved : x))
+        : [saved, ...prev];
+      if (collection !== "notices") return { ...old, [collection]: rows };
+      const event = {
+        title: "Announcement posted",
+        body: saved.title,
+        noticeId: saved.id,
+        i: 2,
+        at: Date.parse(saved.created_at),
+        branch: saved.target,
+      };
+      const merge = (list) =>
+        [event, ...list.filter((x) => x.noticeId !== saved.id)].sort(
+          (a, b) => b.at - a.at,
+        );
+      return {
+        ...old,
+        notices: rows,
+        events: merge(old.events),
+        activity: merge(old.activity),
+      };
+    },
+  };
 }
 export function record(kind, id, v, actor) {
   if (kind === "Announcement") {
     const table = client.from("announcements");
     const fields = { title: v.title, body: v.body };
-    return checked(
+    return saveRow(
       (id
         ? table.update(fields).eq("id", id)
         : table.insert({
@@ -168,7 +264,8 @@ export function record(kind, id, v, actor) {
             target_id: v.target || null,
             created_by: actor,
           })
-      ).select("id"),
+      ).select(),
+      "notices",
     );
   }
   if (kind === "Batch" || (kind === "Branch" && id)) {
@@ -188,8 +285,9 @@ export function record(kind, id, v, actor) {
             location: v.location,
             status: v.active ? "active" : "inactive",
           };
-    return checked(
-      (id ? q.update(row).eq("id", id) : q.insert(row)).select("id"),
+    return saveRow(
+      (id ? q.update(row).eq("id", id) : q.insert(row)).select(),
+      kind === "Batch" ? "batches" : "branches",
     );
   }
   return accounts({ action: "manage", kind, id, values: v });

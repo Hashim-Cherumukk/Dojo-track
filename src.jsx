@@ -1,3 +1,5 @@
+import { Activity, OnDemand, useQuery } from "./OnDemand";
+import { Install } from "./Install";
 import { DeleteControl, MasterPicker, team } from "./controls";
 import {
   grades,
@@ -101,7 +103,16 @@ const by = (a, id) => a.find((x) => x.id === id),
   uid = () => crypto.randomUUID();
 const colors = ["red", "blue", "amber", "green", "violet"],
   states = ["Present", "Absent", "Excused"];
-import { recoveryAuth, client, login, readDB, record, checked } from "./api";
+import {
+  recoveryAuth,
+  client,
+  login,
+  readDB,
+  profileDetails,
+  readMarks,
+  record,
+  saveRow,
+} from "./api";
 function Icon({ i, I }) {
   return (
     <span className={"tile " + colors[i]}>
@@ -180,8 +191,27 @@ function Art() {
     </svg>
   );
 }
-function Trend({ groups, rows }) {
+function Trend({ groups, rows, recent = false }) {
   let [range, set] = useState(7);
+  const { data, pending } = useQuery(recent ? String(range) : null, (signal) =>
+    readMarks(
+      (q) => q.gte("date", offset(1 - range)).lt("date", today),
+      signal,
+    ),
+  );
+  const dayGroups = React.useMemo(() => {
+    const map = new Map();
+    const start = offset(1 - range);
+    for (const a of [...rows, ...(data || [])]) {
+      if (a.date < start) continue;
+      for (const key of [a.branch, a.batch]) {
+        const k = key + "/" + a.date;
+        if (!map.has(k)) map.set(k, []);
+        map.get(k).push(a);
+      }
+    }
+    return map;
+  }, [rows, data, range]);
   const dates = Array.from({ length: range }, (_, i) => offset(i - range + 1));
   return (
     <section className="chart">
@@ -203,41 +233,38 @@ function Trend({ groups, rows }) {
           </small>
         ))}
       </div>
-      <div className="plot">
-        {[100, 75, 50, 25, 0].map((v) => (
-          <div className="gridline" key={v} style={{ bottom: v + "%" }}>
-            <span>{v}%</span>
-          </div>
-        ))}
-        {dates.map((d, j) => (
-          <div key={d} className="bars">
-            {groups.map((g, i) => {
-              let p = rate(
-                rows.filter(
-                  (a) =>
-                    a.date === d && (a.branch === g.id || a.batch === g.id),
-                ),
-              );
-              return (
-                <div
-                  tabIndex={0}
-                  aria-label={g.name + " " + d + " " + p}
-                  key={i}
-                  data-tip={g.name + " · " + p}
-                  style={{ background: paint(i), height: p === "—" ? 0 : p }}
-                />
-              );
-            })}
-            <span>
-              {range === 7
-                ? fmt(d, { weekday: "short" })
-                : j % Math.ceil(range / 6) === 0
-                  ? fmt(d)
-                  : ""}
-            </span>
-          </div>
-        ))}
-      </div>
+      {pending || (
+        <div className="plot">
+          {[100, 75, 50, 25, 0].map((v) => (
+            <div className="gridline" key={v} style={{ bottom: v + "%" }}>
+              <span>{v}%</span>
+            </div>
+          ))}
+          {dates.map((d, j) => (
+            <div key={d} className="bars">
+              {groups.map((g, i) => {
+                let p = rate(dayGroups.get(g.id + "/" + d) || []);
+                return (
+                  <div
+                    tabIndex={0}
+                    aria-label={g.name + " " + d + " " + p}
+                    key={i}
+                    data-tip={g.name + " · " + p}
+                    style={{ background: paint(i), height: p === "—" ? 0 : p }}
+                  />
+                );
+              })}
+              <span>
+                {range === 7
+                  ? fmt(d, { weekday: "short" })
+                  : j % Math.ceil(range / 6) === 0
+                    ? fmt(d)
+                    : ""}
+              </span>
+            </div>
+          ))}
+        </div>
+      )}
     </section>
   );
 }
@@ -494,6 +521,7 @@ function Login() {
         >
           Forgot password?
         </button>
+        <Install />
       </section>
     </div>
   );
@@ -502,7 +530,12 @@ function Portal() {
   const [id, user] = useState(client ? undefined : null),
     [db, setDB] = useState(null),
     [err, E] = useState("");
-  const version = React.useRef(0);
+  const version = React.useRef(0),
+    request = React.useRef(null),
+    last = React.useRef(0);
+  const [leaving, leave] = useState(false);
+  const current = React.useRef(id);
+  current.current = id;
   React.useEffect(() => {
     if (!client) return;
     const { data } = client.auth.onAuthStateChange((_, session) =>
@@ -511,35 +544,73 @@ function Portal() {
     return () => data.subscription.unsubscribe();
   }, []);
   async function reload() {
+    if (!id || current.current !== id) return;
     const n = ++version.current;
+    request.current?.abort();
+    const controller = new AbortController();
+    request.current = controller;
     try {
-      const next = await readDB(id);
+      const next = await readDB(id, controller.signal);
       if (n === version.current) {
-        setDB({ ...next, owner: id });
+        last.current = Date.now();
+        setDB({ ...next, owner: id, revision: n });
         E("");
       }
     } catch (error) {
       if (n === version.current) {
         setDB(null);
-        E(error.message);
+        E(error.message || "Could not load records. Please retry.");
       }
+    } finally {
+      if (request.current === controller) request.current = null;
     }
+  }
+  function commit(update) {
+    if (id !== current.current) return;
+    setDB((old) => (old?.owner === id ? update(old) : old));
+    // A previous request may contain a snapshot from before this save.
+    if (request.current) reload();
   }
   React.useEffect(() => {
     E("");
     setDB(null);
     if (!id) return;
     reload();
-    window.addEventListener("focus", reload);
+    const focus = () => {
+      if (!request.current && Date.now() - last.current > 15000) reload();
+    };
+    window.addEventListener("focus", focus);
     return () => {
       version.current++;
-      window.removeEventListener("focus", reload);
+      request.current?.abort();
+      window.removeEventListener("focus", focus);
     };
   }, [id]);
   const exit = async () => {
-    await client.auth.signOut({ scope: "local" });
-    user(null);
+    if (leaving) return;
+    leave(true);
+    version.current++;
+    request.current?.abort();
+    setDB(null);
+    try {
+      const { error } = await client.auth.signOut({ scope: "local" });
+      if (error) throw error;
+      user(null);
+    } catch {
+      E("Sign-out could not be confirmed. Check your connection and retry.");
+    } finally {
+      leave(false);
+    }
   };
+  if (leaving)
+    return (
+      <div className="login">
+        <section role="status">
+          <Logo />
+          <p className="text-center">Signing out…</p>
+        </section>
+      </div>
+    );
   if (id === null) return <Login />;
   if (err)
     return (
@@ -561,9 +632,9 @@ function Portal() {
         <PageLoad page="Dashboard" />
       </article>
     );
-  return <App key={id} {...{ id, db, exit, reload }} />;
+  return <App key={id} {...{ id, db, exit, reload, commit }} />;
 }
-function App({ id, db, exit, reload }) {
+function App({ id, db, exit, reload, commit }) {
   const [saving, busy] = useState(false),
     [problem, fail] = useState(""),
     [page, pageTo] = useState("Dashboard"),
@@ -610,10 +681,11 @@ function App({ id, db, exit, reload }) {
     T("");
     fail("");
     try {
-      const warning = await write();
-      const refresh = reload();
-      if (again || title === "Attendance marked") await refresh;
-      R(rev + 1);
+      const result = await write();
+      const warning = typeof result === "string" ? result : result?.warning;
+      if (result?.update) commit(result.update);
+      else reload();
+      R((n) => n + 1);
       M(again || "");
       S("");
       T(typeof warning === "string" ? warning : title);
@@ -842,7 +914,7 @@ function App({ id, db, exit, reload }) {
             ]}
           />
           <div className="split">
-            <Trend groups={groups} rows={attendance} />
+            <Trend groups={groups} rows={now} key={db.revision} recent />
             {feed()}
           </div>
           {overview()}
@@ -892,7 +964,7 @@ function App({ id, db, exit, reload }) {
             ))}
             {!list.length && <p>No classes scheduled.</p>}
           </section>
-          <Trend groups={groups} rows={attendance} />
+          <Trend groups={groups} rows={now} key={db.revision} recent />
         </>
       );
     }
@@ -967,11 +1039,20 @@ function App({ id, db, exit, reload }) {
       <section>No notices yet.</section>
     );
   }
-  function analytics() {
+  function analytics(attendance) {
+    const perStudent = new Map(),
+      months = new Map();
+    for (const row of attendance) {
+      const month = row.date.slice(0, 7);
+      if (!months.has(month)) months.set(month, []);
+      months.get(month).push(row);
+      if (!perStudent.has(row.student)) perStudent.set(row.student, []);
+      perStudent.get(row.student).push(row);
+    }
     let risk = students.filter((s) => {
-      let a = attendance
-        .filter((x) => x.student === s.id)
-        .sort((a, b) => b.date.localeCompare(a.date));
+      let a = (perStudent.get(s.id) || []).sort((a, b) =>
+        b.date.localeCompare(a.date),
+      );
       return (
         !s.active ||
         (a.length >= 3 && a.slice(0, 3).every((x) => x.status === "Absent"))
@@ -984,14 +1065,14 @@ function App({ id, db, exit, reload }) {
         <div className="split">
           <section>
             <h2>Monthly attendance</h2>
-            {[...new Set(attendance.map((x) => x.date.slice(0, 7)))]
+            {[...months.keys()]
               .sort()
               .reverse()
               .map((d) => (
                 <Row
                   key={d}
                   title={fmt(d + "-01", { month: "long", year: "numeric" })}
-                  body={rate(attendance.filter((a) => a.date.startsWith(d)))}
+                  body={rate(months.get(d))}
                 />
               ))}
             <h3>Belt distribution</h3>
@@ -1086,7 +1167,14 @@ function App({ id, db, exit, reload }) {
       case "Dashboard":
         return dashboard();
       case "Analytics":
-        return analytics();
+        return (
+          <OnDemand
+            resource={"analytics/" + db.revision}
+            load={(signal) => readMarks(undefined, signal)}
+          >
+            {analytics}
+          </OnDemand>
+        );
       case "Announcements":
       case "Notices":
         return posts();
@@ -1114,7 +1202,7 @@ function App({ id, db, exit, reload }) {
                     const form = e.currentTarget,
                       v = Object.fromEntries(new FormData(form));
                     save("Message sent", () =>
-                      checked(
+                      saveRow(
                         client
                           .from("messages")
                           .insert({
@@ -1123,7 +1211,8 @@ function App({ id, db, exit, reload }) {
                             student_id: id,
                             master_id: v.recipient,
                           })
-                          .select("id"),
+                          .select(),
+                        "messages",
                       ),
                     ).then((ok) => {
                       if (ok) form.reset();
@@ -1166,8 +1255,8 @@ function App({ id, db, exit, reload }) {
               </section>
             )}
             {!messages.length && "No messages yet."}
-            {messages.map((x, i) => (
-              <section key={i}>
+            {messages.map((x) => (
+              <section key={x.id}>
                 <div className="between">
                   <b>{isMaster ? name(students, x.student) : x.category}</b>
                   <span className="pill">{x.status}</span>
@@ -1186,7 +1275,7 @@ function App({ id, db, exit, reload }) {
                       e.preventDefault();
                       const form = e.currentTarget;
                       save("Reply sent", () =>
-                        checked(
+                        saveRow(
                           client
                             .from("messages")
                             .update({
@@ -1194,7 +1283,8 @@ function App({ id, db, exit, reload }) {
                               status: "replied",
                             })
                             .eq("id", x.id)
-                            .select("id"),
+                            .select(),
+                          "messages",
                         ),
                       ).then((ok) => {
                         if (ok) form.reset();
@@ -1212,12 +1302,13 @@ function App({ id, db, exit, reload }) {
                         type="button"
                         onClick={() => {
                           save("Message resolved", () =>
-                            checked(
+                            saveRow(
                               client
                                 .from("messages")
                                 .update({ status: "resolved" })
                                 .eq("id", x.id)
-                                .select("id"),
+                                .select(),
+                              "messages",
                             ),
                           );
                         }}
@@ -1237,7 +1328,7 @@ function App({ id, db, exit, reload }) {
   }
   const profile = (
     <button className="profile" onClick={() => M("Profile")}>
-      <Avatar x={u} refresh={rev} />
+      <Avatar x={u} refresh={db.photoVersion || 0} />
       <div>
         <b>{u.name}</b>
         <p>{roles[r]}</p>
@@ -1386,17 +1477,62 @@ function App({ id, db, exit, reload }) {
                 </div>
               </>
             ) : modal.title === "Student profile" ? (
-              <StudentCard
-                {...{ x: modal.x, u, db, save, edit, open, Calendar }}
-              />
+              <OnDemand
+                resource={modal.x.id + "/" + db.revision}
+                load={(signal) => profileDetails(modal.x.id, !r, signal)}
+              >
+                {(details) => (
+                  <StudentCard
+                    {...{
+                      x: modal.x,
+                      u,
+                      db: { ...db, ...details },
+                      save,
+                      edit,
+                      open,
+                      Calendar,
+                    }}
+                  />
+                )}
+              </OnDemand>
             ) : modal.title === "Promote students" ? (
-              <Promotion
-                {...{ x: modal.x, students, batches, u, attendance, save }}
-              />
+              <OnDemand
+                resource={"promotion/" + (modal.x.id || "all")}
+                load={(signal) =>
+                  readMarks(
+                    (q) =>
+                      modal.x.batch
+                        ? q.eq("student_id", modal.x.id)
+                        : modal.x.id
+                          ? q.eq("batch_id", modal.x.id)
+                          : q,
+                    signal,
+                  )
+                }
+              >
+                {(attendance) => (
+                  <Promotion
+                    {...{ x: modal.x, students, batches, u, attendance, save }}
+                  />
+                )}
+              </OnDemand>
             ) : modal === "Bulk admission" ? (
               <Bulk {...{ branches, batches, db, r, save }} />
             ) : modal === "Reports" ? (
-              <Reports {...{ students, batches, attendance }} />
+              <OnDemand
+                resource="reports"
+                load={(signal) => readMarks(undefined, signal)}
+              >
+                {(marks) => (
+                  <Reports
+                    students={students}
+                    batches={batches}
+                    attendance={
+                      scope({ ...db, attendance: marks }, u).attendance
+                    }
+                  />
+                )}
+              </OnDemand>
             ) : modal === "Archived students" ? (
               <>
                 {db.users
@@ -1438,13 +1574,16 @@ function App({ id, db, exit, reload }) {
                 </button>
               </>
             ) : modal === "Activity" ? (
-              activity.map((x, i) => (
-                <Row
-                  key={i}
-                  title={x.title}
-                  body={x.body + " · " + new Date(x.at).toLocaleString()}
-                />
-              ))
+              <Activity
+                events={db.events}
+                row={(x, i) => (
+                  <Row
+                    key={i}
+                    title={x.title}
+                    body={x.body + " · " + new Date(x.at).toLocaleString()}
+                  />
+                )}
+              />
             ) : modal === "Notifications" ? (
               <>
                 {u.batch && <History x={u} db={db} />}
@@ -1516,6 +1655,7 @@ function Directory({
   edit,
   r,
 }) {
+  const [limit, more] = useState(30);
   let [f, F] = useState({}),
     student = kind === "Student",
     cred = kind === "Credential";
@@ -1578,7 +1718,7 @@ function Directory({
         </div>
       )}
       {!rows.length && <p>No matching records</p>}
-      {rows.map((x) => (
+      {rows.slice(0, limit).map((x) => (
         <Row
           key={x.id}
           title={x.name}
@@ -1611,6 +1751,11 @@ function Directory({
           {x.active !== undefined && <Badge x={x} />}
         </Row>
       ))}
+      {rows.length > limit && (
+        <button className="link w-full" onClick={() => more((n) => n + 30)}>
+          Show more · {limit} of {rows.length}
+        </button>
+      )}
     </section>
   );
 }
@@ -1713,6 +1858,7 @@ function Editor({
       (cred ? "Login" : kind) + (fresh ? " added" : " updated"),
       async () => {
         const result = await record(kind, x.id, v, u.id);
+        let warning;
         if (picture || (!fresh && picture === null)) {
           try {
             let target = x.id || result?.id;
@@ -1727,9 +1873,44 @@ function Editor({
             if (!target) throw Error();
             await setPhoto(target, picture);
           } catch {
-            return "Account saved. Retry photo from the profile.";
+            warning = "Account saved. Retry photo from the profile.";
           }
         }
+        if (fresh && student && result?.id) {
+          // Only store confirmed, displayable fields. Never retain credentials.
+          const added = {
+            id: result.id,
+            role: 3,
+            name: v.name,
+            login: v.login.toLowerCase(),
+            branch: v.branch,
+            batch: v.batch,
+            grade: +v.grade,
+            belt: grades[+v.grade - 1].belt,
+            joined: v.joined,
+            graded: v.graded || null,
+            phone: v.phone,
+            active: v.active,
+            archived: false,
+          };
+          const entry = {
+            title: "Account created",
+            body: added.name,
+            i: 1,
+            at: Date.now(),
+            branch: added.branch,
+          };
+          return {
+            warning,
+            update: (old) => ({
+              ...old,
+              users: [...old.users.filter((x) => x.id !== added.id), added],
+              events: [entry, ...old.events],
+              activity: [entry, ...old.activity],
+            }),
+          };
+        }
+        return result?.update ? result : warning;
       },
       next,
     );
@@ -1928,11 +2109,19 @@ function Mat({ batches, students, attendance, save, u, initial }) {
   let [batch, B] = useState(initial || batches[0]?.id),
     [date, D] = useState(today),
     [draft, F] = useState({});
+  const [stamp, refresh] = useState(0);
+  const { data: past, pending } = useQuery(
+    date && date !== today && batch ? batch + "/" + date + "/" + stamp : null,
+    (signal) =>
+      readMarks((q) => q.eq("batch_id", batch).eq("date", date), signal),
+  );
+  const register = new Map(
+    (past || attendance)
+      .filter((a) => a.date === date && a.batch === batch)
+      .map((a) => [a.student, a]),
+  );
   let roster = students.filter((x) => x.batch === batch),
-    exists = (s) =>
-      attendance.find(
-        (x) => x.student === s.id && x.date === date && x.batch === batch,
-      ),
+    exists = (s) => register.get(s.id),
     get = (s) => draft[s.id] || exists(s) || {},
     mark = (s, status) => ({
       status,
@@ -1968,6 +2157,7 @@ function Mat({ batches, students, attendance, save, u, initial }) {
           }}
         />
         <button
+          disabled={!!pending || !date}
           onClick={() =>
             F(Object.fromEntries(roster.map((s) => [s.id, mark(s, "Present")])))
           }
@@ -1976,63 +2166,100 @@ function Mat({ batches, students, attendance, save, u, initial }) {
           Mark All Present
         </button>
       </div>
-      {!roster.length && <p>No students assigned.</p>}
-      {roster.map((s) => (
-        <div className="mat" key={s.id}>
-          <Avatar x={s} />
-          <b>
-            {s.name}
-            <br />
-            <Grade value={s.grade} fallback={s.belt} />
-          </b>
-          <div className="flex gap-1">
-            {states.map((status) => (
-              <button
-                key={status}
-                className={get(s).status === status ? status : ""}
-                onClick={() => F({ ...draft, [s.id]: mark(s, status) })}
-              >
-                {status}
-              </button>
-            ))}
-          </div>
-        </div>
-      ))}
-      <button
-        className="primary mt-4"
-        disabled={
-          !date ||
-          date > today ||
-          !changes.length ||
-          roster.some((s) => !get(s).status)
-        }
-        onClick={() => {
-          const marks = changes.map((s) => ({
-            student_id: s.id,
-            status: draft[s.id].status.toLowerCase(),
-            prior: draft[s.id].prior?.toLowerCase() ?? null,
-          }));
-          save("Attendance marked", async () => {
-            const { error } = await client.rpc("save_roll", {
-              class_id: batch,
-              lesson: date,
-              marks,
-            });
-            if (error?.code === "PT409")
-              throw Error(
-                "Attendance changed. Refresh the page and review the latest marks before saving.",
-              );
-            if (error)
-              throw Error(
-                "Could not save attendance. Check your access and connection.",
-              );
-          }).then((ok) => {
-            if (ok) F({});
-          });
-        }}
-      >
-        Save Attendance
-      </button>
+      {pending || (
+        <>
+          {" "}
+          {!roster.length && <p>No students assigned.</p>}
+          {roster.map((s) => (
+            <div className="mat" key={s.id}>
+              <Avatar x={s} />
+              <b>
+                {s.name}
+                <br />
+                <Grade value={s.grade} fallback={s.belt} />
+              </b>
+              <div className="flex gap-1">
+                {states.map((status) => (
+                  <button
+                    key={status}
+                    className={get(s).status === status ? status : ""}
+                    onClick={() => F({ ...draft, [s.id]: mark(s, status) })}
+                  >
+                    {status}
+                  </button>
+                ))}
+              </div>
+            </div>
+          ))}
+          <button
+            className="primary mt-4"
+            disabled={
+              !date ||
+              date > today ||
+              !changes.length ||
+              roster.some((s) => !get(s).status)
+            }
+            onClick={() => {
+              const marks = changes.map((s) => ({
+                student_id: s.id,
+                status: draft[s.id].status.toLowerCase(),
+                prior: draft[s.id].prior?.toLowerCase() ?? null,
+              }));
+              save("Attendance marked", async () => {
+                const { error } = await client.rpc("save_roll", {
+                  class_id: batch,
+                  lesson: date,
+                  marks,
+                });
+                if (error?.code === "PT409")
+                  throw Error(
+                    "Attendance changed. Refresh the page and review the latest marks before saving.",
+                  );
+                if (error)
+                  throw Error(
+                    "Could not save attendance. Check your access and connection.",
+                  );
+                const updates = new Map(
+                  changes.map((s) => [
+                    s.id,
+                    {
+                      student: s.id,
+                      batch,
+                      date,
+                      branch: u.branch,
+                      status: draft[s.id].status,
+                    },
+                  ]),
+                );
+                return {
+                  update: (old) =>
+                    date !== today
+                      ? old
+                      : {
+                          ...old,
+                          attendance: [
+                            ...old.attendance.filter(
+                              (a) =>
+                                a.batch !== batch ||
+                                a.date !== date ||
+                                !updates.has(a.student),
+                            ),
+                            ...updates.values(),
+                          ],
+                        },
+                };
+              }).then((ok) => {
+                if (ok) {
+                  F({});
+                  if (date !== today) refresh((n) => n + 1);
+                }
+              });
+            }}
+          >
+            Save Attendance
+          </button>
+        </>
+      )}
     </section>
   );
 }
