@@ -1,3 +1,4 @@
+import { DeleteControl, Crop } from "./controls";
 import React, { useState, useEffect, useRef } from "react";
 import { Camera, Medal, ArrowRight, FileDown, Printer, X } from "lucide-react";
 import { client, record } from "./api";
@@ -36,11 +37,18 @@ export function Grade({ value, fallback }) {
     </span>
   );
 }
-export function suggest(users, branch) {
+export function suggest(users, name) {
+  if (!name?.trim()) return "";
   const prefix =
-    "stu-" + today.slice(0, 4) + "-" + (branch || "").slice(0, 4) + "-";
+    name
+      .trim()
+      .split(/\s+/)[0]
+      .normalize("NFKD")
+      .toLowerCase()
+      .replace(/[^a-z0-9]/g, "")
+      .slice(0, 30) || "student";
+  const taken = new Set(users.map((x) => x.login?.toLowerCase()));
   let n = 1;
-  const taken = new Set(users.map((u) => u.login.toLowerCase()));
   while (taken.has(prefix + String(n).padStart(3, "0"))) n++;
   return prefix + String(n).padStart(3, "0");
 }
@@ -100,44 +108,17 @@ export function Avatar({ x, refresh = 0 }) {
     </span>
   );
 }
-async function compress(file) {
-  const bitmap = await createImageBitmap(file, {
-    imageOrientation: "from-image",
-  });
-  try {
-    const size = Math.min(bitmap.width, bitmap.height),
-      canvas = document.createElement("canvas");
-    for (const width of [320, 240, 160]) {
-      canvas.width = canvas.height = width;
-      canvas
-        .getContext("2d")
-        .drawImage(
-          bitmap,
-          (bitmap.width - size) / 2,
-          (bitmap.height - size) / 2,
-          size,
-          size,
-          0,
-          0,
-          width,
-          width,
-        );
-      for (const q of [0.76, 0.55, 0.38]) {
-        const blob = await new Promise((resolve) =>
-          canvas.toBlob(resolve, "image/webp", q),
-        );
-        if (blob?.type === "image/webp" && blob.size <= 51200) return blob;
-      }
-    }
-    throw Error();
-  } finally {
-    bitmap.close();
-  }
-}
 export function Photo({ x, onPick, save }) {
+  const [bitmap, load] = useState(null);
+  const picker = useRef();
+  useEffect(() => () => bitmap?.close(), [bitmap]);
+  function cancel() {
+    load(null);
+    if (picker.current?.form) delete picker.current.form.dataset.photo;
+  }
   const [busy, B] = useState(false),
     [err, E] = useState(""),
-    [preview, P] = useState("");
+    [preview, P] = useState(undefined);
   useEffect(
     () => () => {
       if (preview) URL.revokeObjectURL(preview);
@@ -157,15 +138,16 @@ export function Photo({ x, onPick, save }) {
         {preview ? (
           <img className="portrait" src={preview} alt="Preview" />
         ) : (
-          x && <Avatar x={x} />
+          x && preview === undefined && <Avatar x={x} />
         )}
         <label className="photoBtn">
           <Camera size={17} />
           {busy ? "Compressing…" : "Choose photo"}
           <input
             type="file"
+            ref={picker}
             accept="image/*"
-            disabled={busy}
+            disabled={busy || !!bitmap}
             onChange={async (e) => {
               const f = e.target.files[0];
               e.target.value = "";
@@ -175,17 +157,21 @@ export function Photo({ x, onPick, save }) {
               B(true);
               E("");
               try {
-                change(await compress(f));
+                load(
+                  await createImageBitmap(f, {
+                    imageOrientation: "from-image",
+                  }),
+                );
               } catch {
+                if (form) delete form.dataset.photo;
                 E("Choose a supported photo, such as JPEG or PNG.");
               } finally {
-                if (form) delete form.dataset.photo;
                 B(false);
               }
             }}
           />
         </label>
-        {(preview || x) && (
+        {!bitmap && (preview || (x && preview === undefined)) && (
           <button
             type="button"
             onClick={() => {
@@ -196,6 +182,22 @@ export function Photo({ x, onPick, save }) {
           </button>
         )}
       </div>
+      {x && onPick && preview !== undefined && (
+        <p>
+          {preview ? "New photo ready" : "Photo will be removed"} · Save changes
+          to apply
+        </p>
+      )}
+      {bitmap && (
+        <Crop
+          bitmap={bitmap}
+          cancel={cancel}
+          onApply={(blob) => {
+            cancel();
+            change(blob);
+          }}
+        />
+      )}
       {err && <p role="alert">{err}</p>}
     </div>
   );
@@ -371,6 +373,7 @@ export function StudentCard({ x, u, db, edit, save, Calendar, open }) {
       )}
       <History {...{ x, db, save }} admin={u.role === 0} />
       <Calendar rows={db.attendance.filter((m) => m.student === x.id)} />
+      {admin && !approved && <DeleteControl kind="Student" x={x} save={save} />}
     </>
   );
 }
@@ -503,7 +506,7 @@ export function Bulk({ branches, batches, db, r, save }) {
         name: "",
         phone: "",
         grade: 1,
-        login: suggest([...db.users, ...rows], branch),
+        login: "",
         password: "",
       },
     ]);
@@ -584,7 +587,32 @@ export function Bulk({ branches, batches, db, r, save }) {
                 onChange: (e) =>
                   F(
                     rows.map((x) =>
-                      x === row ? { ...x, [key]: e.target.value } : x,
+                      x === row
+                        ? {
+                            ...x,
+                            [key]: e.target.value,
+                            ...(key === "name" &&
+                            (!x.login ||
+                              x.login ===
+                                suggest(
+                                  [
+                                    ...db.users,
+                                    ...rows.filter((y) => y !== row),
+                                  ],
+                                  x.name,
+                                ))
+                              ? {
+                                  login: suggest(
+                                    [
+                                      ...db.users,
+                                      ...rows.filter((y) => y !== row),
+                                    ],
+                                    e.target.value,
+                                  ),
+                                }
+                              : {}),
+                          }
+                        : x,
                     ),
                   ),
               };

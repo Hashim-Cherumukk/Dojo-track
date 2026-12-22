@@ -58,8 +58,9 @@ export async function readDB(id) {
         "activity_log",
       ].map(list),
     );
+  const profileMap = new Map(profiles.map((p) => [p.user_id, p]));
   const users = us.map((x) => {
-    const p = profiles.find((y) => y.user_id === x.id) || {};
+    const p = profileMap.get(x.id) || {};
     return {
       id: x.id,
       name: x.name,
@@ -89,7 +90,7 @@ export async function readDB(id) {
   const batches = cs.map((x) => ({
     ...x,
     branch: x.branch_id,
-    master: x.master_id,
+    masters: [x.master_id, ...(x.co_masters || [])],
     time: x.time_slot.slice(0, 5),
   }));
   const attendance = marks.map((x) => ({
@@ -155,19 +156,21 @@ export async function checked(query) {
     throw Error("No records changed. Refresh and try again.");
 }
 export function record(kind, id, v, actor) {
-  if (kind === "Announcement")
+  if (kind === "Announcement") {
+    const table = client.from("announcements");
+    const fields = { title: v.title, body: v.body };
     return checked(
-      client
-        .from("announcements")
-        .insert({
-          title: v.title,
-          body: v.body,
-          scope: v.scope.toLowerCase(),
-          target_id: v.target || null,
-          created_by: actor,
-        })
-        .select("id"),
+      (id
+        ? table.update(fields).eq("id", id)
+        : table.insert({
+            ...fields,
+            scope: v.scope.toLowerCase(),
+            target_id: v.target || null,
+            created_by: actor,
+          })
+      ).select("id"),
     );
+  }
   if (kind === "Batch" || (kind === "Branch" && id)) {
     const q = client.from(kind === "Batch" ? "batches" : "branches");
     const row =
@@ -176,7 +179,8 @@ export function record(kind, id, v, actor) {
             name: v.name,
             time_slot: v.time,
             days: v.days,
-            master_id: v.master,
+            master_id: v.masters[0],
+            co_masters: v.masters.slice(1),
             branch_id: v.branch,
           }
         : {
@@ -204,4 +208,13 @@ export function recoveryAuth() {
       },
     }).auth
   );
+}
+export async function removeRecord(kind, id, confirmation) {
+  const result = await accounts({
+    action: "delete",
+    kind,
+    id,
+    values: { confirmation },
+  });
+  return result.warning;
 }

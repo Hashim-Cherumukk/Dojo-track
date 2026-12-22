@@ -88,13 +88,14 @@ async function allowed(
   if (profileError || !uuid(profile?.batch_id)) return false;
   const { data: batch, error: batchError } = await admin
     .from("batches")
-    .select("branch_id,master_id")
+    .select("branch_id,master_id,co_masters")
     .eq("id", profile.batch_id)
     .single();
   return (
     !batchError &&
     batch?.branch_id === actor.branch_id &&
-    batch?.master_id === actorId
+    (batch?.master_id === actorId ||
+      batch?.co_masters?.includes(actorId) === true)
   );
 }
 
@@ -109,7 +110,7 @@ Deno.serve(async (req) => {
     const login = String(details.login ?? "")
       .trim()
       .toLowerCase();
-    if (!/^[a-z0-9][a-z0-9_.-]{1,39}$/.test(login))
+    if (action !== "delete" && !/^[a-z0-9][a-z0-9_.-]{1,39}$/.test(login))
       return respond(
         {
           error:
@@ -119,24 +120,11 @@ Deno.serve(async (req) => {
       );
     details.login = login;
     if (action === "login") {
-      const { data: profile } = await admin
-        .from("users")
-        .select("id,is_active,branch_id")
-        .eq("login_id", login)
-        .maybeSingle();
-      if (!profile?.is_active) return deny();
-      if (profile.branch_id) {
-        const { data: b } = await admin
-          .from("branches")
-          .select("status")
-          .eq("id", profile.branch_id)
-          .maybeSingle();
-        if (b?.status !== "active") return deny();
-      }
-      const {
-        data: { user },
-      } = await admin.auth.admin.getUserById(profile.id);
-      if (!user?.email || typeof password !== "string") return deny();
+      const { data: profile, error } = await admin
+        .rpc("account_identity", { username: login })
+        .maybeSingle<{ uid: string; mail: string }>();
+      if (error || !profile?.mail || typeof password !== "string")
+        return deny();
       const auth = createClient(
         url,
         Deno.env.get("SUPABASE_ANON_KEY")!,
@@ -144,8 +132,8 @@ Deno.serve(async (req) => {
       );
       const {
         data: { session },
-      } = await auth.auth.signInWithPassword({ email: user.email, password });
-      if (!session || session.user.id !== profile.id) return deny();
+      } = await auth.auth.signInWithPassword({ email: profile.mail, password });
+      if (!session || session.user.id !== profile.uid) return deny();
       return respond({
         access_token: session.access_token,
         refresh_token: session.refresh_token,
@@ -154,13 +142,72 @@ Deno.serve(async (req) => {
     const token = req.headers
       .get("Authorization")
       ?.match(/^Bearer ([^\s]+)$/i)?.[1];
-    if (!token || action !== "manage" || typeof kind !== "string")
+    if (
+      !token ||
+      !["manage", "delete"].includes(action) ||
+      typeof kind !== "string"
+    )
       return deny();
     const {
       data: { user: actor },
       error: authError,
     } = await admin.auth.getUser(token);
     if (authError || !actor) return deny();
+    if (action === "delete") {
+      if (
+        !uuid(id) ||
+        !["Student", "Batch"].includes(kind) ||
+        typeof details.confirmation !== "string"
+      )
+        return deny();
+      const { data: owner } = await admin
+        .from("users")
+        .select("role,is_active,branch_id")
+        .eq("id", actor.id)
+        .single();
+      if (
+        !owner?.is_active ||
+        !["main_admin", "branch_admin"].includes(owner.role)
+      )
+        return deny();
+      // The locked database rows determine the target's branch and linked history.
+      const { data: removed, error } = await admin.rpc("remove_unused", {
+        actor: actor.id,
+        kind,
+        target: id,
+        confirmation: details.confirmation,
+      });
+      if (error)
+        return error.code === "23503"
+          ? respond(
+              {
+                error:
+                  kind === "Batch"
+                    ? "This batch still has students, notices or training history."
+                    : "This student has linked records. Archive instead.",
+              },
+              409,
+            )
+          : deny();
+      if (kind === "Student" && removed === id) {
+        // Supabase Auth deletion may be blocked while the user owns a file.
+        const photo = await admin.storage
+          .from("dojo-avatars")
+          .remove([id + ".webp"])
+          .catch(() => ({ error: true }));
+        const auth = await admin.auth.admin
+          .deleteUser(id)
+          .catch(() => ({ error: true }));
+        if (photo.error || auth.error)
+          return respond({
+            ok: true,
+            warning:
+              "Student removed. Check Auth and photo cleanup in Supabase for " +
+              id,
+          });
+      }
+      return respond({ ok: true });
+    }
     const creating = id === null || id === undefined;
     if (!creating && !uuid(id)) return deny();
     if ("active" in details && typeof details.active !== "boolean")

@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { preview } from "vite";
 import { chromium } from "playwright-core";
 import assert from "node:assert/strict";
@@ -34,6 +35,7 @@ try {
           name: "Admin",
           branch_id: "b",
         },
+        { id: "m2", role: "master", name: "Other", branch_id: "b" },
         { id: "m", role: "master", name: "Teacher", branch_id: "b" },
         { id: "s", role: "student", name: "Student", branch_id: "b" },
       ].map((x) => ({
@@ -55,7 +57,8 @@ try {
         {
           id: "c",
           name: "Class",
-          master_id: "m",
+          master_id: "m2",
+          co_masters: ["m"],
           branch_id: "b",
           time_slot: "10:00:00",
           days: ["Sun", "Mon"],
@@ -101,8 +104,8 @@ try {
           user,
         };
       if (path === "user" && req.method() === "PUT") changed = true;
-      if (path === "attendance" && req.method() === "POST") {
-        saved = true;
+      if (path === "save_roll" && req.method() === "POST") {
+        saved = req.postDataJSON().marks[0].status === "present";
         json = [{ id: "1" }];
       }
       await route.fulfill({
@@ -111,6 +114,18 @@ try {
           "access-control-allow-origin": "*",
           "content-range": "0-0/" + (json.length || 0),
         },
+      });
+    });
+    await p.route("http://127.0.0.1:4199/", async (route) => {
+      const response = await route.fetch();
+      const csp = JSON.parse(
+        readFileSync("vercel.json"),
+      ).headers[0].headers.find(
+        (x) => x.key === "Content-Security-Policy",
+      ).value;
+      await route.fulfill({
+        response,
+        headers: { ...response.headers(), "content-security-policy": csp },
       });
     });
     await p.goto("http://127.0.0.1:4199", {
@@ -153,7 +168,10 @@ try {
         await p.selectOption("[name=grade]", "4");
         await p.fill("[name=password]", "fixture-password");
         await p.setInputFiles("input[type=file]", "public/icon-512.png");
-        await p.getByAltText("Preview").waitFor();
+        assert.equal(await p.inputValue("[name=login]"), "test001");
+        await p.getByText("Rotate", { exact: true }).click();
+        await p.getByText("Use photo").click();
+        await p.getByAltText("Preview").evaluate((img) => img.decode());
         await p.getByText("Save & Add Another").click();
         await p.waitForFunction(
           () => document.querySelector("[name=name]")?.value === "",
@@ -174,6 +192,10 @@ try {
       assert(promoted);
       await p.locator(".row").first().click();
       await p.getByText("Belt history").waitFor();
+      assert.equal(
+        await p.getByText("Delete student", { exact: true }).count(),
+        role === "master" ? 0 : 1,
+      );
       assert(
         await p.evaluate(
           () => document.documentElement.scrollWidth <= innerWidth,
@@ -183,6 +205,16 @@ try {
     }
     if (role === "main_admin") {
       await p.setViewportSize({ width: 1300, height: 930 });
+      await p.getByText("Quick Actions").click();
+      await p.getByText("Add Batch", { exact: true }).click();
+      await p.getByText("Assigned Masters · 0").waitFor();
+      await p.fill(".lookup input", "teacher");
+      assert.equal(await p.locator(".matches label").count(), 1);
+      await p.locator(".matches input").check();
+      await p.fill(".lookup input", "Other");
+      await p.locator(".matches input").check();
+      assert.equal(await p.locator("[name=masters]").count(), 2);
+      await p.click("button[title=Close]");
       await p.click('aside [title="Sign out"]');
       await p.getByText("Cancel").click();
       await p.click("aside [title=Analytics]");

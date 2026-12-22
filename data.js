@@ -36,7 +36,8 @@ export function scope(db, u) {
   const batches = db.batches.filter(
     (x) =>
       own(x) &&
-      (u.role < 2 || (u.role === 2 ? x.master === u.id : x.id === u.batch)),
+      (u.role < 2 ||
+        (u.role === 2 ? x.masters.includes(u.id) : x.id === u.batch)),
   );
   const has = (id) => batches.some((b) => b.id === id);
   return {
@@ -46,7 +47,7 @@ export function scope(db, u) {
       (x) =>
         own(x) &&
         x.role === 2 &&
-        (u.role < 2 || batches.some((b) => b.master === x.id)),
+        (u.role < 2 || batches.some((b) => b.masters.includes(x.id))),
     ),
     students: db.users.filter(
       (x) =>

@@ -172,3 +172,142 @@
     break-inside: avoid;
   }
 }
+.picker {
+  min-width: 0;
+}
+.picker legend {
+  font-weight: 600;
+}
+.picker .lookup,
+.matches label {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+.picker .lookup svg {
+  position: absolute;
+  left: 12px;
+  color: var(--muted);
+}
+.lookup input {
+  width: 100%;
+  padding-left: 36px;
+}
+.matches {
+  max-height: 170px;
+  overflow: auto;
+  margin-top: 6px;
+}
+.matches label {
+  padding: 10px 4px;
+  border-bottom: 1px solid var(--line);
+  cursor: pointer;
+}
+.matches input {
+  width: 18px;
+  height: 18px;
+  accent-color: var(--red);
+}
+.matches small {
+  margin-left: auto;
+}
+.picker button {
+  background: #fff3f5;
+  color: var(--red);
+}
+.cropper {
+  background: #f6f7f9;
+  border-radius: 14px;
+  padding: 14px;
+  text-align: center;
+}
+.cropper canvas {
+  display: block;
+  touch-action: none;
+  cursor: grab;
+  width: min(100%, 240px);
+  margin: 10px auto;
+  border-radius: 50%;
+  box-shadow:
+    0 0 0 3px white,
+    0 2px 12px #182e4624;
+}
+.cropper .tools {
+  justify-content: center;
+}
+.cropper input {
+  padding: 0;
+  accent-color: var(--red);
+}
+.danger {
+  color: #b91d35;
+  border-color: #fac9cf;
+}
+.toast {
+  pointer-events: none;
+}
+.toast[role="alert"] {
+  pointer-events: auto;
+  z-index: 100;
+}
+.saving {
+  position: fixed;
+  inset: 0;
+  background: #181d2812;
+  z-index: 91;
+}
+.saving .toast {
+  bottom: 95px;
+}
+.spin {
+  height: 18px;
+  width: 18px;
+  border: 2px solid #fff6;
+  border-top-color: white;
+  border-radius: 100%;
+  animation: rotate 0.68s linear infinite;
+}
+@keyframes rotate {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .toast[role="status"] {
+    animation:
+      lift 0.19s ease-out,
+      toastOut 0.22s 2.37s forwards;
+  }
+  .saving .toast[role="status"] {
+    animation: lift 0.19s ease-out;
+  }
+  @keyframes toastOut {
+    to {
+      opacity: 0;
+      translate: 0 -6px;
+    }
+  }
+}
+button.danger {
+  color: #b61b30;
+  border: 1px solid #efbcc4;
+  margin-top: 12px;
+}
+.dangerZone {
+  display: grid;
+  gap: 14px;
+  border: 1px solid #efbcc4;
+  padding: 16px;
+  border-radius: 16px;
+  margin-top: 16px;
+  overflow-wrap: anywhere;
+}
+.dangerZone .danger {
+  background: #b61b30;
+  color: white;
+  margin: 0;
+}
+.dangerZone button:disabled {
+  opacity: 0.42;
+}

@@ -1,3 +1,4 @@
+import { DeleteControl, MasterPicker, team } from "./controls";
 import {
   grades,
   Grade,
@@ -474,7 +475,16 @@ function Login() {
             </p>
           )}
           <button className="primary" disabled={busy}>
-            {busy ? "Signing in…" : "Sign in"} <ArrowRight />
+            {busy ? (
+              <>
+                <span className="spin" />
+                Signing in…
+              </>
+            ) : (
+              <>
+                Sign in <ArrowRight />
+              </>
+            )}
           </button>
         </form>
         <button
@@ -597,10 +607,12 @@ function App({ id, db, exit, reload }) {
   async function save(title, write, again) {
     if (saving) return;
     busy(true);
+    T("");
     fail("");
     try {
       const warning = await write();
-      await reload();
+      const refresh = reload();
+      if (again || title === "Attendance marked") await refresh;
       R(rev + 1);
       M(again || "");
       S("");
@@ -779,7 +791,7 @@ function App({ id, db, exit, reload }) {
                     </td>
                     <td>
                       {r
-                        ? name(masters, x.master)
+                        ? team(x, masters)
                         : masters.filter((m) => m.branch === x.id).length}
                     </td>
                     <td>
@@ -926,7 +938,7 @@ function App({ id, db, exit, reload }) {
         </h2>
         <p>{b.days.join(" · ")}</p>
         <p>
-          Master {name(masters, b.master)} · {branches[0].name}
+          Master {team(b, masters)} · {branches[0].name}
         </p>
       </section>
     );
@@ -942,6 +954,13 @@ function App({ id, db, exit, reload }) {
           </small>
           <h3>{x.title}</h3>
           <p>{x.body}</p>
+          {(!r ||
+            (r === 1 && x.scope === "Branch" && x.target === u.branch) ||
+            (r === 2 && x.created_by === id)) && (
+            <button className="link" onClick={() => edit("Announcement", x)}>
+              Edit notice
+            </button>
+          )}
         </section>
       ))
     ) : (
@@ -980,11 +999,13 @@ function App({ id, db, exit, reload }) {
               let n = students.filter((x) => x.belt === b).length;
               return (
                 <div className="between my-2" key={b}>
-                  {b}
+                  {b.endsWith("Brown")
+                    ? grades.find((g) => g.belt === b).name
+                    : b}
                   <div className="meter">
                     <div
                       style={{
-                        width: (n / students.length) * 100 + "%",
+                        width: (n / Math.max(1, students.length)) * 100 + "%",
                         background:
                           grades.find((g) => g.belt === b)?.paint || "#999",
                       }}
@@ -1087,7 +1108,7 @@ function App({ id, db, exit, reload }) {
           <>
             {!isMaster && (
               <section>
-                <h2>Message {masters[0].name}</h2>
+                <h2>Message a Master</h2>
                 <form
                   onSubmit={(e) => {
                     e.preventDefault();
@@ -1101,7 +1122,7 @@ function App({ id, db, exit, reload }) {
                             category: v.category,
                             message_text: v.body,
                             student_id: id,
-                            master_id: batches[0].master,
+                            master_id: v.recipient,
                           })
                           .select("id"),
                       ),
@@ -1110,6 +1131,23 @@ function App({ id, db, exit, reload }) {
                     });
                   }}
                 >
+                  <label>
+                    Recipient
+                    <select
+                      name="recipient"
+                      required
+                      defaultValue={masters.length === 1 ? masters[0].id : ""}
+                    >
+                      <option value="">Choose a Master</option>
+                      {masters
+                        .filter((m) => m.active)
+                        .map((m) => (
+                          <option key={m.id} value={m.id}>
+                            {m.name}
+                          </option>
+                        ))}
+                    </select>
+                  </label>
                   <label>
                     Category
                     <select name="category">
@@ -1136,7 +1174,9 @@ function App({ id, db, exit, reload }) {
                   <span className="pill">{x.status}</span>
                 </div>
                 <small>
-                  {isMaster ? x.category + " · " : ""}
+                  {isMaster
+                    ? x.category + " · "
+                    : name(masters, x.master) + " · "}
                   {fmt(x.date)}
                 </small>
                 <p className="my-3">{x.body}</p>
@@ -1421,8 +1461,11 @@ function App({ id, db, exit, reload }) {
         </div>
       )}
       {saving && (
-        <div className="overlay" role="status">
-          <section>Saving…</section>
+        <div className="saving">
+          <div className="toast" role="status">
+            <span className="spin" />
+            Saving…
+          </div>
         </div>
       )}
       {problem && (
@@ -1547,7 +1590,7 @@ function Directory({
             x.branch && name(branches, x.branch),
             student && name(batches, x.batch),
             student && (grades[x.grade - 1]?.name || x.belt),
-            x.master && name(masters, x.master),
+            x.masters && team(x, masters),
             x.time,
             x.days?.join(" "),
           ]
@@ -1590,7 +1633,9 @@ function Editor({
     post = kind === "Announcement",
     cred = kind === "Credential",
     fresh = !x.id;
-  const [picture, pickPhoto] = useState(null);
+  const [picture, pickPhoto] = useState(undefined),
+    [fullName, setName] = useState(""),
+    [custom, setCustom] = useState(null);
   let [b, B] = useState(r ? u.branch : x.branch || branches[0]?.id),
     [err, E] = useState("");
   let field = (k, label, type = "text", required = true, val = x[k]) => (
@@ -1598,6 +1643,7 @@ function Editor({
       {label}
       <input
         name={k}
+        onChange={k === "name" ? (e) => setName(e.target.value) : undefined}
         autoFocus={!!again && k === "name"}
         type={type}
         minLength={type === "password" ? 10 : undefined}
@@ -1626,12 +1672,16 @@ function Editor({
   );
   function submit(e) {
     e.preventDefault();
-    if (e.target.dataset.photo) return E("Please wait for photo compression.");
+    if (e.target.dataset.photo)
+      return E("Finish cropping or cancel the photo before saving.");
     let form = new FormData(e.target),
       v = Object.fromEntries(form);
     if (v.login) v.login = v.login.trim();
     if (!v.password) delete v.password;
     if (batch) {
+      v.masters = form.getAll("masters");
+      if (!v.masters.length) return E("Select at least one Master.");
+      delete v.search;
       v.days = form.getAll("days");
       if (!v.days.length) return E("Select training days.");
     }
@@ -1639,8 +1689,8 @@ function Editor({
       if (v.target === "global") v.target = "";
       let target = v.target,
         scope = !target ? "Global" : by(branches, target) ? "Branch" : "Batch";
-      return save("Announcement posted", () =>
-        record(kind, null, { ...v, scope }, u.id),
+      return save(fresh ? "Announcement posted" : "Announcement updated", () =>
+        record(kind, x.id, { ...v, scope }, u.id),
       );
     }
     if (!batch) v.active = x.id === u.id ? true : form.has("active");
@@ -1649,7 +1699,7 @@ function Editor({
       !fresh &&
       kind === "Master" &&
       b !== x.branch &&
-      batches.some((c) => c.master === x.id)
+      batches.some((c) => c.masters.includes(x.id))
     )
       return E("Assign this master’s batches to another master first.");
     const more = e.nativeEvent.submitter?.value === "again";
@@ -1664,7 +1714,7 @@ function Editor({
       (cred ? "Login" : kind) + (fresh ? " added" : " updated"),
       async () => {
         const result = await record(kind, x.id, v, u.id);
-        if (picture) {
+        if (picture || (!fresh && picture === null)) {
           try {
             let target = x.id || result?.id;
             if (!target) {
@@ -1686,171 +1736,193 @@ function Editor({
     );
   }
   return (
-    <form onSubmit={submit}>
-      {cred ? (
-        <h3>
-          {x.name} · {x.login}
-        </h3>
-      ) : post ? (
-        <>
-          {pick(
-            "target",
-            "Audience",
-            r === 2
-              ? batches
-              : r
-                ? branches
-                : [{ id: "global", name: "All Branches" }, ...branches],
-          )}
-          {field("title", "Title")}
-          <label>
-            Notice
-            <textarea required name="body" />
-          </label>
-        </>
-      ) : (
-        <>
-          {r !== 2 && field("name", "Name")}
-          {branch && (
-            <>
-              {field("location", "Location")}
-              {fresh && (
-                <>
-                  <h3>Branch Admin</h3>
-                  {field("admin", "Admin name")}
-                </>
+    <>
+      {" "}
+      <form onSubmit={submit}>
+        {cred ? (
+          <h3>
+            {x.name} · {x.login}
+          </h3>
+        ) : post ? (
+          <>
+            {fresh &&
+              pick(
+                "target",
+                "Audience",
+                r === 2
+                  ? batches
+                  : r
+                    ? branches
+                    : [{ id: "global", name: "All Branches" }, ...branches],
               )}
-            </>
-          )}
-          {!branch && r === 0 && (
+            {field("title", "Title")}
             <label>
-              Branch
-              <select
-                disabled={batch && !fresh}
-                required
-                value={b}
-                onChange={(e) => B(e.target.value)}
-              >
-                {branches.map((z) => (
-                  <option key={z.id} value={z.id}>
-                    {z.name}
-                  </option>
-                ))}
-              </select>
+              Notice
+              <textarea required name="body" defaultValue={x.body} />
             </label>
-          )}
-          {batch && (
-            <>
-              {pick(
-                "master",
-                "Master",
-                masters.filter((m) => m.branch === b),
-              )}
-              {field("time", "Class time", "time")}
-              <div className="flex flex-wrap gap-3">
-                {days.map((d) => (
-                  <label key={d}>
-                    <input
-                      type="checkbox"
-                      name="days"
-                      defaultChecked={x.days?.includes(d)}
-                      value={d}
-                    />
-                    {d}
-                  </label>
-                ))}
-              </div>
-            </>
-          )}
-          {!batch &&
-            !branch &&
-            r < 2 &&
-            field("phone", "Phone (optional)", "tel", false)}
-          {student && (
-            <>
-              {r < 2 && (
-                <>
-                  {pick(
-                    "batch",
-                    "Batch",
-                    batches.filter((c) => c.branch === b),
+          </>
+        ) : (
+          <>
+            {r !== 2 && field("name", "Name")}
+            {branch && (
+              <>
+                {field("location", "Location")}
+                {fresh && (
+                  <>
+                    <h3>Branch Admin</h3>
+                    {field("admin", "Admin name")}
+                  </>
+                )}
+              </>
+            )}
+            {!branch && r === 0 && (
+              <label>
+                Branch
+                <select
+                  disabled={batch && !fresh}
+                  required
+                  value={b}
+                  onChange={(e) => B(e.target.value)}
+                >
+                  {branches.map((z) => (
+                    <option key={z.id} value={z.id}>
+                      {z.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
+            {batch && (
+              <>
+                <MasterPicker
+                  key={b}
+                  initial={x.masters}
+                  choices={masters.filter(
+                    (m) => m.branch === b && (!x.id || m.batch !== x.id),
                   )}
+                />
+                {field("time", "Class time", "time")}
+                <div className="flex flex-wrap gap-3">
+                  {days.map((d) => (
+                    <label key={d}>
+                      <input
+                        type="checkbox"
+                        name="days"
+                        defaultChecked={x.days?.includes(d)}
+                        value={d}
+                      />
+                      {d}
+                    </label>
+                  ))}
+                </div>
+              </>
+            )}
+            {!batch &&
+              !branch &&
+              r < 2 &&
+              field("phone", "Phone (optional)", "tel", false)}
+            {student && (
+              <>
+                {r < 2 && (
+                  <>
+                    {pick(
+                      "batch",
+                      "Batch",
+                      batches.filter((c) => c.branch === b),
+                    )}
 
-                  {field(
-                    "joined",
-                    "Join date",
-                    "date",
-                    true,
-                    x.joined || today,
-                  )}
-                </>
-              )}
-              {fresh && (
-                <>
-                  {pick("grade", "Initial grade", grades)}
-                  {field("graded", "Last grading (optional)", "date", false)}
-                </>
-              )}
-            </>
-          )}
-        </>
-      )}
-      {!post && !batch && (
-        <>
-          {(fresh || !branch) && (
-            <>
-              {fresh ? (
-                <Photo onPick={pickPhoto} />
-              ) : (
-                <Photo x={x} save={save} />
-              )}
-              {field(
-                "login",
-                "Username",
-                "text",
-                true,
-                student && fresh ? suggest(db.users, b) : x.login,
-              )}
-              {field(
-                "password",
-                fresh
-                  ? "Password (10+ characters)"
-                  : "New password (optional, 10+ characters)",
-                "password",
-                fresh,
-                "",
-              )}
-            </>
-          )}
-          {x.id !== u.id && (
-            <label className="flex gap-2">
-              <input
-                type="checkbox"
-                defaultChecked={x.active ?? true}
-                name="active"
-              />
-              Active {branch ? "branch" : "login"}
-            </label>
-          )}
-        </>
-      )}
-      {err && <p className="text-red-700">{err}</p>}
-      <button className="primary">
-        {fresh
-          ? post
-            ? "Post announcement"
-            : branch
-              ? "Create branch & admin"
-              : "Create " + kind
-          : "Save changes"}
-      </button>
-      {student && fresh && (
-        <button type="submit" value="again">
-          <UserPlus />
-          Save &amp; Add Another
+                    {field(
+                      "joined",
+                      "Join date",
+                      "date",
+                      true,
+                      x.joined || today,
+                    )}
+                  </>
+                )}
+                {fresh && (
+                  <>
+                    {pick("grade", "Initial grade", grades)}
+                    {field("graded", "Last grading (optional)", "date", false)}
+                  </>
+                )}
+              </>
+            )}
+          </>
+        )}
+        {!post && !batch && (
+          <>
+            {(fresh || !branch) && (
+              <>
+                <Photo x={fresh ? undefined : x} onPick={pickPhoto} />
+                {student && fresh ? (
+                  <label>
+                    Username
+                    <input
+                      name="login"
+                      autoComplete="off"
+                      required
+                      value={custom ?? suggest(db.users, fullName)}
+                      placeholder="Suggested from the first name"
+                      onChange={(e) => setCustom(e.target.value)}
+                    />
+                    {custom !== null && (
+                      <button
+                        type="button"
+                        className="link"
+                        onClick={() => setCustom(null)}
+                      >
+                        Use suggestion
+                      </button>
+                    )}
+                  </label>
+                ) : (
+                  field("login", "Username")
+                )}
+                {field(
+                  "password",
+                  fresh
+                    ? "Password (10+ characters)"
+                    : "New password (optional, 10+ characters)",
+                  "password",
+                  fresh,
+                  "",
+                )}
+              </>
+            )}
+            {x.id !== u.id && (
+              <label className="flex gap-2">
+                <input
+                  type="checkbox"
+                  defaultChecked={x.active ?? true}
+                  name="active"
+                />
+                Active {branch ? "branch" : "login"}
+              </label>
+            )}
+          </>
+        )}
+        {err && <p className="text-red-700">{err}</p>}
+        <button className="primary">
+          {fresh
+            ? post
+              ? "Post announcement"
+              : branch
+                ? "Create branch & admin"
+                : "Create " + kind
+            : "Save changes"}
         </button>
+        {student && fresh && (
+          <button type="submit" value="again">
+            <UserPlus />
+            Save &amp; Add Another
+          </button>
+        )}
+      </form>
+      {batch && !fresh && r < 2 && (
+        <DeleteControl kind="Batch" x={x} save={save} />
       )}
-    </form>
+    </>
   );
 }
 function Mat({ batches, students, attendance, save, u, initial }) {
@@ -1862,7 +1934,14 @@ function Mat({ batches, students, attendance, save, u, initial }) {
       attendance.find(
         (x) => x.student === s.id && x.date === date && x.batch === batch,
       ),
-    get = (s) => draft[s.id] || exists(s) || {};
+    get = (s) => draft[s.id] || exists(s) || {},
+    mark = (s, status) => ({
+      status,
+      prior: draft[s.id] ? draft[s.id].prior : exists(s)?.status || null,
+    }),
+    changes = roster.filter(
+      (s) => draft[s.id] && draft[s.id].prior !== draft[s.id].status,
+    );
   return (
     <section>
       <div className="flex flex-wrap gap-3">
@@ -1891,11 +1970,7 @@ function Mat({ batches, students, attendance, save, u, initial }) {
         />
         <button
           onClick={() =>
-            F(
-              Object.fromEntries(
-                roster.map((s) => [s.id, { ...get(s), status: "Present" }]),
-              ),
-            )
+            F(Object.fromEntries(roster.map((s) => [s.id, mark(s, "Present")])))
           }
         >
           <Check />
@@ -1916,7 +1991,7 @@ function Mat({ batches, students, attendance, save, u, initial }) {
               <button
                 key={status}
                 className={get(s).status === status ? status : ""}
-                onClick={() => F({ ...draft, [s.id]: { ...get(s), status } })}
+                onClick={() => F({ ...draft, [s.id]: mark(s, status) })}
               >
                 {status}
               </button>
@@ -1929,26 +2004,30 @@ function Mat({ batches, students, attendance, save, u, initial }) {
         disabled={
           !date ||
           date > today ||
-          !roster.length ||
+          !changes.length ||
           roster.some((s) => !get(s).status)
         }
         onClick={() => {
-          const rows = roster.map((s) => ({
+          const marks = changes.map((s) => ({
             student_id: s.id,
-            batch_id: batch,
-            branch_id: u.branch,
-            date,
-            status: get(s).status.toLowerCase(),
-            marked_by: u.id,
+            status: draft[s.id].status.toLowerCase(),
+            prior: draft[s.id].prior?.toLowerCase() ?? null,
           }));
-          save("Attendance marked", () =>
-            checked(
-              client
-                .from("attendance")
-                .upsert(rows, { onConflict: "student_id,batch_id,date" })
-                .select("id"),
-            ),
-          ).then((ok) => {
+          save("Attendance marked", async () => {
+            const { error } = await client.rpc("save_roll", {
+              class_id: batch,
+              lesson: date,
+              marks,
+            });
+            if (error?.code === "PT409")
+              throw Error(
+                "Attendance changed. Refresh the page and review the latest marks before saving.",
+              );
+            if (error)
+              throw Error(
+                "Could not save attendance. Check your access and connection.",
+              );
+          }).then((ok) => {
             if (ok) F({});
           });
         }}
