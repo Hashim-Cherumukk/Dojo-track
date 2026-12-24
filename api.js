@@ -122,12 +122,37 @@ const messageRow = (x) => ({
   reply: x.reply_text,
   status: cap(x.status),
 });
-const noticeRow = (x) => ({
-  ...x,
-  date: iso(new Date(x.created_at)),
-  target: x.target_id,
-  scope: cap(x.scope),
-});
+// A single Postgres insert shares one transaction timestamp. Group only the
+// copies returned by RLS, so a recipient never sees the other recipients.
+function noticeRows(rows) {
+  const groups = new Map();
+  for (const x of rows) {
+    const direct = x.audience === "person";
+    const key = direct
+      ? JSON.stringify([
+          x.created_by,
+          x.created_at,
+          x.scope,
+          x.target_id,
+          x.title,
+          x.body,
+        ])
+      : x.id;
+    if (!groups.has(key))
+      groups.set(key, {
+        ...x,
+        date: iso(new Date(x.created_at)),
+        target: x.target_id,
+        scope: cap(x.scope),
+        copies: [],
+        recipients: [],
+      });
+    const group = groups.get(key);
+    group.copies.push(x.id);
+    if (direct) group.recipients.push(x.recipient_id);
+  }
+  return [...groups.values()];
+}
 export async function readDB(id, signal) {
   const [us, profiles, bs, cs, attendance, posts, inbox, history, logs] =
     await Promise.all([
@@ -179,7 +204,7 @@ export async function readDB(id, signal) {
   const branches = bs.map(branchRow);
   const batches = cs.map(batchRow);
   const recent = (a, b) => b.created_at.localeCompare(a.created_at);
-  const notices = posts.sort(recent).map(noticeRow);
+  const notices = noticeRows(posts.sort(recent));
   const messages = inbox.sort(recent).map(messageRow);
   const events = [
     ...us.map((x) => ({
@@ -218,11 +243,12 @@ export async function saveRow(query, collection) {
     throw Error("No records changed. Refresh and try again.");
   const format = {
     messages: messageRow,
-    notices: noticeRow,
+    notices: () => noticeRows(data)[0],
     batches: batchRow,
     branches: branchRow,
   }[collection];
   const saved = format(data[0]);
+  if (collection === "notices" && saved.copies.length !== data.length) return;
   return {
     update: (old) => {
       const prev = old[collection];
@@ -255,31 +281,51 @@ export function record(kind, id, v, actor) {
   if (kind === "Announcement") {
     const table = client.from("announcements");
     const fields = { title: v.title, body: v.body };
-    return saveRow(
-      (id
-        ? table.update(fields).eq("id", id)
-        : table.insert({
-            ...fields,
-            scope: v.scope.toLowerCase(),
-            target_id: v.target || null,
-            created_by: actor,
-            audience: v.audience || "everyone",
-            recipient_id: v.recipient || null,
-          })
-      ).select(),
-      "notices",
-    );
+    if (id) {
+      const copies = v.copies || [id];
+      const query = table.update(fields).in("id", copies).select();
+      // Reload after a group edit to reconcile any assignment changes.
+      if (copies.length > 1)
+        return saveRow(query, "notices").then(() => undefined);
+      return saveRow(query, "notices");
+    }
+    const notice = {
+      ...fields,
+      scope: v.scope.toLowerCase(),
+      target_id: v.target || null,
+      created_by: actor,
+      audience: v.audience || "everyone",
+    };
+    if (v.audience === "person") {
+      if (!v.recipients?.length) throw Error("Select at least one recipient.");
+      const copies = v.recipients.map((recipient_id) => ({
+        ...notice,
+        recipient_id,
+      }));
+      return saveRow(table.insert(copies).select(), "notices");
+    }
+    return saveRow(table.insert(notice).select(), "notices");
   }
   if (kind === "Batch" || (kind === "Branch" && id)) {
     if (kind === "Batch" && Object.keys(v.moves || {}).length) {
-      return client.rpc("save_batch_with_students", {
-        target: id || null, campus: v.branch, class_name: v.name,
-        instructors: v.masters, weekdays: v.days, common_time: v.time,
-        times: v.day_times, moves: v.moves,
-      }).then(({error}) => {
-        if (error) throw Error("Batch not saved. Check the schedule and refresh the student roster.");
-        // Refresh both the batch and student lists following the transaction.
-      });
+      return client
+        .rpc("save_batch_with_students", {
+          target: id || null,
+          campus: v.branch,
+          class_name: v.name,
+          instructors: v.masters,
+          weekdays: v.days,
+          common_time: v.time,
+          times: v.day_times,
+          moves: v.moves,
+        })
+        .then(({ error }) => {
+          if (error)
+            throw Error(
+              "Batch not saved. Check the schedule and refresh the student roster.",
+            );
+          // Refresh both the batch and student lists following the transaction.
+        });
     }
     const q = client.from(kind === "Batch" ? "batches" : "branches");
     const row =

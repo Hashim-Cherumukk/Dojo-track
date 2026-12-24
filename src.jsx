@@ -939,8 +939,9 @@ function App({ id, db, exit, reload, commit }) {
                 <h2>My training</h2>
                 <Grade value={u.grade} />
                 <p>
-                  {name(db.batches, u.batch)} · {scheduleLabel(by(db.batches, u.batch))}{" "}
-                  · {rate(db.attendance.filter((m) => m.student === u.id))}
+                  {name(db.batches, u.batch)} ·{" "}
+                  {scheduleLabel(by(db.batches, u.batch))} ·{" "}
+                  {rate(db.attendance.filter((m) => m.student === u.id))}
                 </p>
               </div>
               <button onClick={() => M("My training")}>View history</button>
@@ -953,7 +954,9 @@ function App({ id, db, exit, reload, commit }) {
                 key={b.id}
                 title={b.name}
                 body={
-                  classTime(b, days[new Date().getDay()]) + " • " + rate(now.filter((x) => x.batch === b.id))
+                  classTime(b, days[new Date().getDay()]) +
+                  " • " +
+                  rate(now.filter((x) => x.batch === b.id))
                 }
                 click={() => {
                   go("Attendance");
@@ -971,7 +974,9 @@ function App({ id, db, exit, reload, commit }) {
       next = Array.from({ length: 8 }, (_, i) => offset(i)).find(
         (d) =>
           b.days.includes(days[new Date(d + "T12:00").getDay()]) &&
-          new Date(d + "T" + classTime(b, days[new Date(d+"T12:00").getDay()])) > new Date(),
+          new Date(
+            d + "T" + classTime(b, days[new Date(d + "T12:00").getDay()]),
+          ) > new Date(),
       );
     return (
       <>
@@ -988,7 +993,15 @@ function App({ id, db, exit, reload, commit }) {
               ).length,
               GraduationCap,
             ],
-            ["Next class", next ? fmt(next)+" · "+classTime(b, days[new Date(next+"T12:00").getDay()]) : "—", CalendarDays],
+            [
+              "Next class",
+              next
+                ? fmt(next) +
+                  " · " +
+                  classTime(b, days[new Date(next + "T12:00").getDay()])
+                : "—",
+              CalendarDays,
+            ],
           ]}
         />
         {schedule()}
@@ -1005,7 +1018,8 @@ function App({ id, db, exit, reload, commit }) {
     return (
       <section>
         <h2>
-          {b.name}{!b.day_times && " · "+b.time}
+          {b.name}
+          {!b.day_times && " · " + b.time}
         </h2>
         <p>{b.day_times ? scheduleLabel(b) : b.days.join(" · ")}</p>
         <p>
@@ -1020,11 +1034,37 @@ function App({ id, db, exit, reload, commit }) {
         <section key={i}>
           <small>
             <i />
-            {x.audience === "person" ? (x.recipient_id === id ? "For you" : "To "+name(db.users, x.recipient_id))
-              : x.audience === "assigned" ? "Master’s students"
-              : [x.scope, x.target && name([...branches, ...batches], x.target), x.audience === "masters" ? "Masters" : x.audience === "students" ? "Students" : ""].filter(Boolean).join(" · ")} ·{" "}
-            {fmt(x.date)}
+            {x.audience === "person"
+              ? x.recipients.includes(id)
+                ? "For you"
+                : x.recipients.length > 1
+                  ? x.recipients.length + " recipients"
+                  : "To " + name(db.users, x.recipient_id)
+              : x.audience === "assigned"
+                ? "Students"
+                : [
+                    x.scope,
+                    x.target && name([...branches, ...batches], x.target),
+                    x.audience === "masters"
+                      ? "Masters"
+                      : x.audience === "students"
+                        ? "Students"
+                        : "",
+                  ]
+                    .filter(Boolean)
+                    .join(" · ")}{" "}
+            · {fmt(x.date)}
           </small>
+          {x.recipients?.length > 1 && (
+            <details>
+              <summary>View recipients</summary>
+              <p>
+                {x.recipients
+                  .map((person) => name(db.users, person))
+                  .join(", ")}
+              </p>
+            </details>
+          )}
           <h3>{x.title}</h3>
           <p>{x.body}</p>
           {(!r ||
@@ -1099,11 +1139,12 @@ function App({ id, db, exit, reload, commit }) {
           </section>
           <section>
             <h2>At-risk students</h2>
+            <p>Inactive login or three or more absences in a row.</p>
             {risk.map((x) => (
               <Row
                 key={x.id}
                 title={x.name}
-                body={x.active ? "3+ consecutive absences" : "Inactive"}
+                body={x.active ? "3+ consecutive absences" : "Inactive login"}
                 click={() => edit("Student", x)}
               />
             ))}
@@ -1833,24 +1874,60 @@ function Editor({
       v.days = form.getAll("days");
       if (!v.days.length) return E("Select training days.");
       v.day_times = form.has("custom")
-        ? Object.fromEntries(v.days.map(d => [d, form.get("time-"+d)])) : null;
+        ? Object.fromEntries(v.days.map((d) => [d, form.get("time-" + d)]))
+        : null;
       if (v.day_times) v.time = v.day_times[v.days[0]];
-      const selected = form.getAll("members").map(key => by(db.users,key));
-      if (selected.some(person => !person || person.branch !== b || !person.batch))
-        return E("The roster changed. Reopen the batch and review your selection.");
-      v.moves = Object.fromEntries(selected.map(person=>[person.id,person.batch]));
+      const selected = form.getAll("members").map((key) => by(db.users, key));
+      if (
+        selected.some(
+          (person) => !person || person.branch !== b || !person.batch,
+        )
+      )
+        return E(
+          "The roster changed. Reopen the batch and review your selection.",
+        );
+      v.moves = Object.fromEntries(
+        selected.map((person) => [person.id, person.batch]),
+      );
       if (selected.length) {
-        const summary = selected.map(person=>person.name+" ("+person.login+") · "+name(batches,person.batch)).join("\n");
-        if (!confirm("Move "+selected.length+" student(s) to "+v.name+"? They will leave their current batch. Attendance and grades will be kept.\n\n"+summary)) return;
+        const summary = selected
+          .map(
+            (person) =>
+              person.name +
+              " (" +
+              person.login +
+              ") · " +
+              name(batches, person.batch),
+          )
+          .join("\n");
+        if (
+          !confirm(
+            "Move " +
+              selected.length +
+              " student(s) to " +
+              v.name +
+              "? They will leave their current batch. Attendance and grades will be kept.\n\n" +
+              summary,
+          )
+        )
+          return;
       }
     }
     if (post) {
-      if (v.audience === "person" && !v.recipient) return E("Select a recipient.");
-      const scope = v.audience === "batch" ? "Batch" : (r || v.audience === "branch") ? "Branch" : "Global";
+      if (v.audience === "person") {
+        v.recipients = [...new Set(form.getAll("recipient"))];
+        if (!v.recipients.length) return E("Select at least one recipient.");
+      }
+      const scope =
+        v.audience === "batch"
+          ? "Batch"
+          : r || v.audience === "branch"
+            ? "Branch"
+            : "Global";
       if (scope === "Branch" && r) v.target = u.branch;
-      if (["batch","branch"].includes(v.audience)) v.audience = "everyone";
+      if (["batch", "branch"].includes(v.audience)) v.audience = "everyone";
       return save(fresh ? "Announcement posted" : "Announcement updated", () =>
-        record(kind, x.id, { ...v, scope }, u.id),
+        record(kind, x.id, { ...v, scope, copies: x.copies }, u.id),
       );
     }
     if (!batch) v.active = x.id === u.id ? true : form.has("active");
@@ -1934,14 +2011,19 @@ function Editor({
   return (
     <>
       {" "}
-      <form onSubmit={submit}>
+      <form onSubmit={submit} onChange={post && err ? () => E("") : undefined}>
         {cred ? (
           <h3>
             {x.name} · {x.login}
           </h3>
         ) : post ? (
           <>
-            {fresh && <Audience {...{u, branches, batches}} users={db.users}/>}
+            {fresh && (
+              <Audience {...{ u, branches, batches }} users={db.users} />
+            )}
+            {x.copies?.length > 1 && (
+              <p>Changes apply to all {x.copies.length} recipients.</p>
+            )}
             {field("title", "Title")}
             <label>
               Notice
@@ -1981,7 +2063,9 @@ function Editor({
             )}
             {batch && (
               <>
-                <PeoplePicker label="Assigned Masters" field="masters"
+                <PeoplePicker
+                  label="Assigned Masters"
+                  field="masters"
                   key={b}
                   initial={x.masters}
                   choices={masters.filter(
@@ -1989,9 +2073,25 @@ function Editor({
                   )}
                 />
                 <Schedule batch={x} />
-                <PeoplePicker key={"members-"+b} field="members" label="Add existing students" includeInactive
-                  choices={db.users.filter(person=>person.role===3 && !person.archived && person.branch===b && person.batch && person.batch!==x.id)
-                    .map(person=>({...person,detail:name(batches,person.batch)}))} />
+                <PeoplePicker
+                  key={"members-" + b}
+                  field="members"
+                  label="Add existing students"
+                  includeInactive
+                  choices={db.users
+                    .filter(
+                      (person) =>
+                        person.role === 3 &&
+                        !person.archived &&
+                        person.branch === b &&
+                        person.batch &&
+                        person.batch !== x.id,
+                    )
+                    .map((person) => ({
+                      ...person,
+                      detail: name(batches, person.batch),
+                    }))}
+                />
               </>
             )}
             {!batch &&
@@ -2058,9 +2158,7 @@ function Editor({
                 )}
                 {field(
                   "password",
-                  fresh
-                    ? "Password"
-                    : "New password (optional)",
+                  fresh ? "Password" : "New password (optional)",
                   "password",
                   fresh,
                   "",
