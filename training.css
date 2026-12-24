@@ -477,25 +477,223 @@ button.danger {
   color: inherit;
   min-height: 44px;
 }
-.picker .pickerToggle[aria-expanded="true"] {border-color: var(--red)}
-.picker .pickerToggle[aria-expanded="true"] svg {transform:rotate(180deg)}
-.chosenPeople:not(:empty),.picker .lookup {margin-top:8px}
-.chosenPeople {max-height:118px; overflow:auto}
-.chosenPeople button,.matches label {overflow-wrap:anywhere}
-.matches input {flex-shrink:0}
-.matches small {text-align:right; white-space:normal}
-.classSchedule {display:grid; gap:12px; min-width:0}
-.classSchedule legend {margin-bottom:9px;font-weight:600}
-.weekdayChoices {display:grid; grid-template-columns:repeat(auto-fit,minmax(46px,1fr)); gap:6px}
-.weekdayChoices label {
-  cursor:pointer;
-  justify-items:center;
-  border:1px solid var(--line);
-  padding:8px 0;
-  border-radius:10px;
+.picker .pickerToggle[aria-expanded="true"] {
+  border-color: var(--red);
 }
-.weekdayChoices label:has(:checked){background:#fff3f5;color:var(--red);border-color:#f0a7b2}
-.weekdayChoices input,.customSchedule input {accent-color:var(--red);width:18px;height:18px}
-.classSchedule .customSchedule {display:flex;align-items:center;gap:10px;cursor:pointer}
-.classSchedule .weekdayTime {grid-template-columns:60px minmax(0,1fr);align-items:center}
-.weekdayTime input {min-width:0;width:100%}
+.picker .pickerToggle[aria-expanded="true"] svg {
+  transform: rotate(180deg);
+}
+.chosenPeople:not(:empty),
+.picker .lookup {
+  margin-top: 8px;
+}
+.chosenPeople {
+  max-height: 118px;
+  overflow: auto;
+}
+.chosenPeople button,
+.matches label {
+  overflow-wrap: anywhere;
+}
+.matches input {
+  flex-shrink: 0;
+}
+.matches small {
+  text-align: right;
+  white-space: normal;
+}
+.classSchedule {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+}
+.classSchedule legend {
+  margin-bottom: 9px;
+  font-weight: 600;
+}
+.weekdayChoices {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(46px, 1fr));
+  gap: 6px;
+}
+.weekdayChoices label {
+  cursor: pointer;
+  justify-items: center;
+  border: 1px solid var(--line);
+  padding: 8px 0;
+  border-radius: 10px;
+}
+.weekdayChoices label:has(:checked) {
+  background: #fff3f5;
+  color: var(--red);
+  border-color: #f0a7b2;
+}
+.weekdayChoices input,
+.customSchedule input {
+  accent-color: var(--red);
+  width: 18px;
+  height: 18px;
+}
+.classSchedule .customSchedule {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  cursor: pointer;
+}
+.classSchedule .weekdayTime {
+  grid-template-columns: 60px minmax(0, 1fr);
+  align-items: center;
+}
+.weekdayTime input {
+  min-width: 0;
+  width: 100%;
+}
+
+.overlay > section.profileSheet {
+  padding: 20px 20px calc(20px + env(safe-area-inset-bottom));
+}
+.profileSheet h2 {
+  margin: 0;
+}
+.profileSheet .bare {
+  width: 40px;
+  height: 40px;
+  background: #f4f5f8;
+  border-radius: 50%;
+}
+.profilePanel {
+  display: grid;
+  gap: 16px;
+  margin-top: 12px;
+  overflow-wrap: anywhere;
+}
+.profileHero {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 14px;
+  padding: 16px;
+  background: #f5f6f9;
+  border-radius: 16px;
+}
+.profileHero .portrait,
+.profileHero .portrait img {
+  width: 62px;
+  height: 62px;
+  font-size: 19px;
+}
+.profileHero strong {
+  display: block;
+  font-size: 18px;
+  line-height: 1.3;
+  letter-spacing: -0.4px;
+}
+.profileHero p {
+  font-size: 13px;
+  margin: 2px 0 8px;
+  color: #586274;
+}
+.profileHero button {
+  height: 42px;
+  width: 42px;
+  border-radius: 50%;
+}
+.profileHero button[aria-expanded="true"] {
+  color: white;
+  background: var(--red);
+}
+.roleTag {
+  display: inline-block;
+  background: #242b37;
+  color: white;
+  padding: 3px 9px;
+  font-size: 11px;
+  font-weight: 600;
+  border-radius: 30px;
+}
+.profileInfo,
+.profileLinks {
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  overflow: hidden;
+}
+.profileInfo > div,
+.profileLinks button {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 15px;
+  min-height: 50px;
+  font-size: 14px;
+}
+.profileInfo > div {
+  justify-content: space-between;
+}
+.profileInfo > div + div,
+.profileLinks button + .installProfile {
+  border-top: 1px solid var(--line);
+}
+.profileInfo dt {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  color: #586274;
+  font-size: 13px;
+}
+.profileInfo svg {
+  width: 17px;
+  height: 17px;
+}
+.profileInfo dd {
+  text-align: right;
+  font-weight: 550;
+  min-width: 0;
+}
+.profileInfo .rank {
+  justify-content: end;
+}
+.profileLinks:empty {
+  display: none;
+}
+.profileLinks button {
+  width: 100%;
+  border: 0;
+  border-radius: 0;
+  justify-content: start;
+}
+.profileLinks button svg:first-child {
+  color: var(--red);
+}
+.profileLinks button svg:last-child:not(:first-child) {
+  margin-left: auto;
+  color: #788399;
+}
+.profileLinks .installProfile {
+  margin: 0;
+}
+.profileLinks .installSteps {
+  padding: 12px 15px;
+}
+.profileExit {
+  background: #fff3f5;
+  color: #b81932;
+  border-color: #f9dce2;
+  width: 100%;
+  min-height: 48px;
+  font-size: 14px;
+  border-radius: 12px;
+}
+@media (max-width: 360px) {
+  .overlay > section.profileSheet {
+    padding-inline: 14px;
+  }
+  .profileHero {
+    padding: 12px;
+    gap: 10px;
+  }
+  .profileHero .portrait,
+  .profileHero .portrait img {
+    width: 48px;
+    height: 48px;
+  }
+}

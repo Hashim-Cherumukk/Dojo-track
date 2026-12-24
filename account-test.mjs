@@ -64,7 +64,22 @@ try {
           days: ["Sun", "Mon"],
         },
       ],
-      belt_history: [],
+      belt_history:
+        role === "student"
+          ? [
+              {
+                id: "h",
+                student_id: "s",
+                grade: 1,
+                reason: "Admission",
+                graded_on: "2025-01-01",
+                created_at: new Date().toISOString(),
+                actor: "Private actor",
+                branch_name: "North",
+                batch_name: "Class",
+              },
+            ]
+          : [],
       activity_log: [],
       messages: [],
       announcements: [],
@@ -153,6 +168,14 @@ try {
         headers: { ...response.headers(), "content-security-policy": csp },
       });
     });
+    if (role === "master")
+      await p.addInitScript(() => {
+        const match = window.matchMedia.bind(window);
+        window.matchMedia = (query) =>
+          query.includes("(display-mode: standalone)")
+            ? match("all")
+            : match(query);
+      });
     await p.goto("http://127.0.0.1:4199", {
       waitUntil: "domcontentloaded",
       timeout: 60000,
@@ -193,6 +216,12 @@ try {
       );
       assert(remaining > 6.99 * 86400000 && remaining <= 7 * 86400000);
       await p.reload();
+    }
+    assert.equal(await p.title(), "DojoTrack • Shorin Ryu");
+    if (role === "master") {
+      await p.getByText("Welcome back").waitFor();
+      await p.waitForTimeout(2200);
+      assert.equal(await p.locator(".installBanner").count(), 0);
     }
     await p.fill("[name=username]", "username");
     await p.fill("[name=password]", "password");
@@ -261,7 +290,7 @@ try {
       assert.deepEqual(
         options,
         role === "master"
-          ? ["Students", "Batch", "Specify"]
+          ? ["Batch", "Specify"]
           : role === "main_admin"
             ? ["All dojos", "Dojo", "Masters", "Students", "Specify"]
             : ["Everyone", "Masters", "Students", "Specify"],
@@ -296,6 +325,36 @@ try {
         1,
       );
       await p.click("footer [title=Dashboard]");
+    }
+    if (role === "student" || role === "master") {
+      if (role === "student") {
+        assert(
+          !(await p.locator(".timeline").innerText()).includes("Private actor"),
+        );
+        assert(
+          reads.some(
+            (q) =>
+              q.pathname.endsWith("/belt_history") &&
+              !q.searchParams.get("select").includes("actor"),
+          ),
+        );
+      }
+      await p.click("header .profile");
+      await p.locator(".profileHero").waitFor();
+      await p.waitForTimeout(400);
+      assert.equal(await p.locator(".installProfile").count(), 0);
+      await p.screenshot({ path: "/tmp/profile-" + role + ".png" });
+      await p.setViewportSize({ width: 320, height: 640 });
+      assert(
+        await p
+          .locator(".profileSheet")
+          .evaluate((el) => el.scrollWidth <= el.clientWidth),
+      );
+      await p.getByLabel("Edit photo").click();
+      await p.getByText("Choose photo").waitFor();
+      await p.locator(".profileExit").click();
+      await p.getByText("Cancel", { exact: true }).click();
+      await p.setViewportSize({ width: 390, height: 844 });
     }
     const userReads = () =>
       reads.filter((q) => q.pathname.endsWith("/users")).length;

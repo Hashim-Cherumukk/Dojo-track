@@ -37,14 +37,17 @@ const fields = {
   attendance: "student_id,date,branch_id,batch_id,status",
   activity_log: "id,action,subject_name,actor_name,created_at",
 };
-async function list(table, filter = (q) => q, signal) {
+async function list(
+  table,
+  filter = (q) => q,
+  signal,
+  columns = fields[table] || "*",
+) {
   const rows = [];
   let total;
   do {
     const q = filter(
-      client
-        .from(table)
-        .select(fields[table] || "*", rows.length ? {} : { count: "exact" }),
+      client.from(table).select(columns, rows.length ? {} : { count: "exact" }),
     )
       .order(table === "student_profiles" ? "user_id" : "id")
       .range(rows.length, rows.length + 999);
@@ -170,7 +173,12 @@ export async function readDB(id, signal) {
         (q) => q.or("master_id.eq." + id + ",student_id.eq." + id),
         signal,
       ),
-      list("belt_history", (q) => q.eq("student_id", id), signal),
+      list(
+        "belt_history",
+        (q) => q.eq("student_id", id),
+        signal,
+        "id,student_id,previous,grade,graded_on,reason,branch_name,batch_name,attended,reversed,created_at",
+      ),
       activityPage(0, 5, signal),
     ]);
   const profileMap = new Map(profiles.map((p) => [p.user_id, p]));

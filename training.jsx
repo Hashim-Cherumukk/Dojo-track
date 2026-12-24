@@ -108,7 +108,7 @@ export function Avatar({ x, refresh = 0 }) {
     </span>
   );
 }
-export function Photo({ x, onPick, save }) {
+export function Photo({ x, onPick, save, hideAvatar = false }) {
   const [bitmap, load] = useState(null);
   const picker = useRef();
   useEffect(() => () => bitmap?.close(), [bitmap]);
@@ -146,7 +146,7 @@ export function Photo({ x, onPick, save }) {
         {preview ? (
           <img className="portrait" src={preview} alt="Preview" />
         ) : (
-          x && preview === undefined && <Avatar x={x} />
+          !hideAvatar && x && preview === undefined && <Avatar x={x} />
         )}
         <label className="photoBtn">
           <Camera size={17} />
@@ -255,7 +255,7 @@ export function History({ x, db, save, admin = false }) {
           </div>
           <p>
             {[
-              h.actor,
+              save && h.actor,
               h.branch_name,
               h.batch_name,
               h.reason === "Promotion" && h.attended + " attended",

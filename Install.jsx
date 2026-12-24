@@ -3,7 +3,9 @@ import { Download, X } from "lucide-react";
 
 const key = "dojotrack.installReminder";
 const week = 7 * 24 * 60 * 60 * 1000;
-const standalone = window.matchMedia("(display-mode: standalone)");
+const standalone = window.matchMedia(
+  "(display-mode: standalone), (display-mode: minimal-ui), (display-mode: window-controls-overlay)",
+);
 const apple =
   /iPad|iPhone|iPod/.test(navigator.userAgent) ||
   (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
@@ -33,6 +35,7 @@ function complete() {
 if (installed) complete();
 window.addEventListener("beforeinstallprompt", (event) => {
   event.preventDefault();
+  if (standalone.matches || navigator.standalone) return;
   prompt = event;
   // A new native offer can indicate that the app was uninstalled.
   installed = false;
@@ -56,6 +59,7 @@ export function Install({ profile = false, dashboard = false }) {
         !!(
           installed ||
           standalone.matches ||
+          navigator.standalone ||
           saved === "installed" ||
           (!profile && remaining > 0)
         ),

@@ -89,7 +89,7 @@ export function Schedule({ batch }) {
 export function Audience({ u, branches, batches, users }) {
   const main = u.role === 0,
     master = u.role === 2;
-  const [choice, choose] = useState(master ? "assigned" : "everyone");
+  const [choice, choose] = useState(master ? "batch" : "everyone");
   const people = users
     .filter(
       (person) =>
@@ -121,10 +121,7 @@ export function Audience({ u, branches, batches, users }) {
           onChange={(e) => choose(e.target.value)}
         >
           {master ? (
-            <>
-              <option value="assigned">Students</option>
-              <option value="batch">Batch</option>
-            </>
+            <option value="batch">Batch</option>
           ) : (
             <>
               <option value="everyone">
