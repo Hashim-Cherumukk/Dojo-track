@@ -10,12 +10,12 @@ export function PeoplePicker({ choices, initial = [], label, field, single = fal
     function outside(event) {
       if (!root.current?.contains(event.target)) expand(false);
     }
-    document.addEventListener("pointerdown", outside);
-    return () => document.removeEventListener("pointerdown", outside);
+    document.addEventListener("click", outside);
+    return () => document.removeEventListener("click", outside);
   }, [open]);
   const [selected, set] = useState(initial),
     [query, Q] = useState("");
-  const matches = choices.filter(
+  const matches = !open ? [] : choices.filter(
     (x) =>
       (includeInactive || x.active || selected.includes(x.id)) &&
       [x.name, x.login, x.detail]
@@ -35,7 +35,11 @@ export function PeoplePicker({ choices, initial = [], label, field, single = fal
   }
   return (
     <fieldset className="picker" ref={root} onKeyDown={e=>{
-        if(e.key==="Escape" && open){e.stopPropagation();expand(false);root.current.querySelector("button").focus();}
+        if (e.key === "Escape" && open) {
+          e.stopPropagation();
+          expand(false);
+          root.current.querySelector("button").focus();
+        }
       }}>
       <button type="button" className="pickerToggle" aria-expanded={open}
         onClick={()=>{Q("");expand(!open)}}>

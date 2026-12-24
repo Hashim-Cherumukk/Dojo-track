@@ -1846,7 +1846,7 @@ function Editor({
     }
     if (post) {
       if (v.audience === "person" && !v.recipient) return E("Select a recipient.");
-      const scope = v.audience === "batch" ? "Batch" : r || v.audience === "branch" ? "Branch" : "Global";
+      const scope = v.audience === "batch" ? "Batch" : (r || v.audience === "branch") ? "Branch" : "Global";
       if (scope === "Branch" && r) v.target = u.branch;
       if (["batch","branch"].includes(v.audience)) v.audience = "everyone";
       return save(fresh ? "Announcement posted" : "Announcement updated", () =>

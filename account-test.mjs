@@ -332,6 +332,7 @@ try {
       await p.getByText("Create Batch", { exact: true }).click();
       await p.getByText("Add existing students · 1").click();
       await p.locator(".matches input").uncheck();
+      await p.getByText("Add existing students · 0").click();
       const creation=p.waitForRequest(q=>q.url().includes("/batches") && q.method()==="POST");
       await p.getByText("Create Batch", { exact: true }).click();
       assert.deepEqual((await creation).postDataJSON().day_times,{Sun:"08:00",Mon:"17:30"});
