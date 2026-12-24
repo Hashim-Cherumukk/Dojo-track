@@ -100,6 +100,13 @@ try {
           },
         ];
       }
+      if (path === "announcements" && req.method() === "POST") {
+        const stamp = new Date().toISOString();
+        json = req
+          .postDataJSON()
+          .map((row, i) => ({ ...row, created_at: stamp, id: String(i) }));
+        tables.announcements = json;
+      }
       if (path === "promote_batch") {
         promoted = req.postDataJSON().selection.s === 1;
         json = "event";
@@ -240,6 +247,56 @@ try {
       await p.evaluate(() => window.dispatchEvent(new Event("appinstalled")));
       await p.locator(".dashboardInstall").waitFor({ state: "hidden" });
     }
+    if (role !== "student") {
+      if (role === "master") await p.click("footer [title=Notices]");
+      else {
+        await p.setViewportSize({ width: 1300, height: 930 });
+        await p.click("aside [title=Announcements]");
+        await p.setViewportSize({ width: 390, height: 844 });
+      }
+      await p.getByText("New Announcement", { exact: true }).click();
+      const options = await p
+        .locator("select[name=audience] option")
+        .allTextContents();
+      assert.deepEqual(
+        options,
+        role === "master"
+          ? ["Students", "Batch", "Specify"]
+          : role === "main_admin"
+            ? ["All dojos", "Dojo", "Masters", "Students", "Specify"]
+            : ["Everyone", "Masters", "Students", "Specify"],
+      );
+      await p.selectOption("[name=audience]", "person");
+      assert.equal(await p.locator(".matches").count(), 0);
+      await p.fill("[name=title]", "Schedule notice");
+      await p.fill("[name=body]", "See you tomorrow.");
+      await p.getByText("Post announcement").click();
+      await p.getByText("Select at least one recipient.").waitFor();
+      await p.locator(".pickerToggle").click();
+      if (role === "master")
+        assert.equal(await p.locator(".matches input").count(), 1);
+      else {
+        await p.fill(".lookup input", "Teacher");
+        await p.locator(".matches input").check();
+      }
+      await p.fill(".lookup input", "Student");
+      await p.locator(".matches input").check();
+      await p.locator(".pickerToggle").click();
+      await p.getByText("Post announcement").click();
+      await p.getByText("Announcement posted", { exact: true }).waitFor();
+      assert.deepEqual(
+        tables.announcements.map((x) => x.recipient_id),
+        role === "master" ? ["s"] : ["m", "s"],
+      );
+      assert.equal(
+        await p
+          .locator("article h3")
+          .filter({ hasText: "Schedule notice" })
+          .count(),
+        1,
+      );
+      await p.click("footer [title=Dashboard]");
+    }
     const userReads = () =>
       reads.filter((q) => q.pathname.endsWith("/users")).length;
     if (role === "student") {
@@ -311,7 +368,7 @@ try {
       await p.setViewportSize({ width: 1300, height: 930 });
       await p.getByText("Quick Actions").click();
       await p.getByText("Add Batch", { exact: true }).click();
-      await p.getByText("Assigned Masters · 0").waitFor();
+      await p.getByText("Assigned Masters · 0").click();
       await p.fill(".lookup input", "teacher");
       assert.equal(await p.locator(".matches label").count(), 1);
       await p.locator(".matches input").check();
@@ -321,7 +378,26 @@ try {
       await p.fill("[name=name]", "New Class");
       await p.fill("[name=time]", "08:00");
       await p.locator("[name=days]").first().check();
+      await p.locator("[name=days]").nth(1).check();
+      await p.locator("[name=custom]").check();
+      assert.equal(await p.inputValue("[name=time-Sun]"), "08:00");
+      await p.fill("[name=time-Mon]", "17:30");
+      await p.getByText("Add existing students · 0").click();
+      assert.equal(await p.locator(".matches label").count(), 1);
+      await p.locator(".matches input").check();
+      p.once("dialog", (d) => d.dismiss());
       await p.getByText("Create Batch", { exact: true }).click();
+      await p.getByText("Add existing students · 1").click();
+      await p.locator(".matches input").uncheck();
+      await p.getByText("Add existing students · 0").click();
+      const creation = p.waitForRequest(
+        (q) => q.url().includes("/batches") && q.method() === "POST",
+      );
+      await p.getByText("Create Batch", { exact: true }).click();
+      assert.deepEqual((await creation).postDataJSON().day_times, {
+        Sun: "08:00",
+        Mon: "17:30",
+      });
       await p.getByText("Batch added").waitFor();
       assert.equal(userReads(), 1);
       await p.click('aside [title="Sign out"]');

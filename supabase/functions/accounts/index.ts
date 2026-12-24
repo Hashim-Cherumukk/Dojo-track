@@ -216,11 +216,9 @@ Deno.serve(async (req) => {
       return deny();
     if (
       (creating || password !== undefined) &&
-      (typeof password !== "string" ||
-        password.length < 10 ||
-        password.length > 128)
+      (typeof password !== "string" || password.length === 0)
     )
-      return respond({ error: "Choose a password of 10–128 characters." }, 400);
+      return respond({ error: "Enter a password." }, 400);
     let subject = id;
     if (creating) {
       const { data, error } = await admin.auth.admin.createUser({
@@ -230,7 +228,7 @@ Deno.serve(async (req) => {
       });
       if (error)
         return respond(
-          { error: "Unable to create login. Check password requirements." },
+          { error: "Unable to create login. Check the Supabase password policy." },
           400,
         );
       subject = data.user.id;

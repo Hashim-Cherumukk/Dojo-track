@@ -1,65 +1,116 @@
 import React, { useState, useRef, useEffect } from "react";
-import { RotateCw, Undo2, Search, X, Trash2 } from "lucide-react";
+import { RotateCw, Undo2, Search, X, Trash2, ChevronDown } from "lucide-react";
 import { removeRecord } from "./api";
 
-export function MasterPicker({ choices, initial = [] }) {
+export function PeoplePicker({
+  choices,
+  initial = [],
+  label,
+  field,
+  includeInactive = false,
+}) {
+  const [open, expand] = useState(false);
+  const root = useRef(null);
+  useEffect(() => {
+    if (!open) return;
+    function outside(event) {
+      if (!root.current?.contains(event.target)) expand(false);
+    }
+    document.addEventListener("click", outside);
+    return () => document.removeEventListener("click", outside);
+  }, [open]);
   const [selected, set] = useState(initial),
     [query, Q] = useState("");
-  const matches = choices.filter(
-    (x) =>
-      (x.active || selected.includes(x.id)) &&
-      [x.name, x.login]
-        .join(" ")
-        .toLowerCase()
-        .includes(query.trim().toLowerCase()),
-  );
+  const matches = !open
+    ? []
+    : choices.filter(
+        (x) =>
+          (includeInactive || x.active || selected.includes(x.id)) &&
+          [x.name, x.login, x.detail]
+            .join(" ")
+            .toLowerCase()
+            .includes(query.trim().toLowerCase()),
+      );
+  const selectedPeople = new Map(choices.map((person) => [person.id, person]));
   function toggle(id) {
+    if (field === "recipient") Q("");
     set((prev) =>
       prev.includes(id) ? prev.filter((v) => v !== id) : [...prev, id],
     );
   }
   return (
-    <fieldset className="picker">
-      <legend>Assigned Masters · {selected.length}</legend>
-      <div className="tools">
+    <fieldset
+      className="picker"
+      ref={root}
+      onKeyDown={(e) => {
+        if (e.key === "Escape" && open) {
+          e.stopPropagation();
+          expand(false);
+          root.current.querySelector("button").focus();
+        }
+      }}
+    >
+      <button
+        type="button"
+        className="pickerToggle"
+        aria-expanded={open}
+        onClick={() => {
+          Q("");
+          expand(!open);
+        }}
+      >
+        {label} · {selected.length}
+        <ChevronDown size={16} />
+      </button>
+      <div className="tools chosenPeople">
         {selected.map((id) => (
           <React.Fragment key={id}>
-            <input type="hidden" name="masters" value={id} />
+            <input type="hidden" name={field} value={id} />
             <button type="button" onClick={() => toggle(id)}>
-              {choices.find((x) => x.id === id)?.name || "Unavailable"}
+              {selectedPeople.get(id)?.name || "Unavailable"}
+              {field === "recipient" && selectedPeople.has(id) && (
+                <small>@{selectedPeople.get(id).login}</small>
+              )}
               <X size={13} />
             </button>
           </React.Fragment>
         ))}
       </div>
-      <label className="lookup">
-        <Search size={16} />
-        <input
-          placeholder="Search by name or username"
-          value={query}
-          onChange={(e) => Q(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === "Enter") e.preventDefault();
-          }}
-        />
-      </label>
-      <div className="matches">
-        {matches.map((x) => (
-          <label key={x.id}>
+      {open && (
+        <>
+          <label className="lookup">
+            <Search size={16} />
             <input
-              type="checkbox"
-              checked={selected.includes(x.id)}
-              onChange={() => toggle(x.id)}
+              autoFocus
+              aria-label={"Search " + label}
+              placeholder="Search by name or username"
+              value={query}
+              onChange={(e) => Q(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") e.preventDefault();
+              }}
             />
-            {x.name}
-            <small>
-              {x.login}
-              {!x.active && " · inactive"}
-            </small>
           </label>
-        ))}
-        {!matches.length && <p>No matching Masters in this branch.</p>}
-      </div>
+          <div className="matches">
+            {matches.map((x) => (
+              <label key={x.id}>
+                <input
+                  type="checkbox"
+                  checked={selected.includes(x.id)}
+                  onChange={() => toggle(x.id)}
+                />
+                {x.name}
+                <small>
+                  {x.login}
+                  {x.detail && " · " + x.detail}
+                  {!x.active && " · inactive"}
+                </small>
+              </label>
+            ))}
+            {!matches.length && <p>No matching people.</p>}
+          </div>
+        </>
+      )}
     </fieldset>
   );
 }

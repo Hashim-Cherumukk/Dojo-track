@@ -275,4 +275,70 @@ await count("batches where id=" + id(10), 0);
 console.log(
   "Shared roster, private recipients and protected admin deletion passed",
 );
+await db.exec(readFileSync("supabase/schedules.sql", "utf8"));
+const sendNotice = (actor, audience, recipient = null, branch = 1) =>
+  db.exec(`insert into announcements(title,body,created_by,scope,target_id,audience,recipient_id)
+    values('Training','Reminder',${id(actor)},'${branch ? "branch" : "global"}',
+      ${branch ? id(branch) : "null"},'${audience}',${recipient ? id(recipient) : "null"})`);
+await as(0);
+await sendNotice(0, "students", null, null);
+await as(1);
+await sendNotice(1, "masters");
+await assert.rejects(sendNotice(1, "person", 6));
+await assert.rejects(sendNotice(1, "students", null, 2));
+await as(9);
+await sendNotice(9, "assigned");
+await sendNotice(9, "person", 8);
+await assert.rejects(sendNotice(9, "everyone"));
+await assert.rejects(sendNotice(9, "person", 6));
+await as(3);
+await count("announcements", 1);
+await as(8);
+await count("announcements", 3);
+await assert.rejects(sendNotice(8, "person", 9));
+await as(6);
+await count("announcements", 1);
+const move = (student, times = '{"Mon":"06:00","Wed":"17:30"}') =>
+  db.exec(`select save_batch_with_students(null,${id(1)},'Mixed hours',array[${id(3)}::uuid],
+    '{Mon,Wed}', '06:00','${times}', jsonb_build_object(${id(student)}::text,${id(1)}::text))`);
+await as(3);
+await assert.rejects(move(8));
+await as(1);
+await assert.rejects(move(6));
+await assert.rejects(move(8, '{"Mon":"08:00"}'));
+await count("batches", 1);
+await move(8);
+await assert.rejects(move(8));
+await count("batches", 2);
+await count("batches where day_times->>'Wed'='17:30'", 1);
+await as(8);
+await count("attendance", 1);
+await count("belt_history", 2);
+await count("announcements where audience='assigned'", 0);
+await as(9);
+await count("student_profiles where user_id=" + id(8), 0);
+console.log(
+  "Notice audiences, schedule validation and transactional roster moves passed",
+);
+// One multi-row insert must stay private and roll back as a unit.
+await as(1);
+const publish = (second) =>
+  db.query(`
+  insert into announcements(title,body,created_by,scope,target_id,audience,recipient_id)
+  values ('Class reminder','Hello',${id(1)},'branch',${id(1)},'person',${id(3)}),
+         ('Class reminder','Hello',${id(1)},'branch',${id(1)},'person',${id(second)})
+  returning id, created_at`);
+const reminder = "announcements where title='Class reminder'";
+await assert.rejects(publish(6));
+await count(reminder, 0);
+const sent = await publish(8);
+assert.equal(sent.rows.length, 2);
+assert.deepEqual(sent.rows[0].created_at, sent.rows[1].created_at);
+await as(3);
+await count(reminder, 1);
+await as(8);
+await count(reminder, 1);
+await as(9);
+await count(reminder, 0);
+console.log("Multi-recipient visibility and atomic delivery passed");
 await db.close();

@@ -1,6 +1,7 @@
 import { Activity, OnDemand, useQuery } from "./OnDemand";
+import { Schedule, Audience, classTime, scheduleLabel } from "./Schedule";
 import { Install } from "./Install";
-import { DeleteControl, MasterPicker, team } from "./controls";
+import { DeleteControl, PeoplePicker, team } from "./controls";
 import {
   grades,
   Grade,
@@ -345,7 +346,7 @@ function Recovery({ back }) {
             [
               "Students and staff should contact their administrator. Main Admins can use their private recovery email below.",
               "Enter the one-time code sent to your recovery address.",
-              "Choose a unique password with at least 10 characters.",
+              "Choose a unique password for this account.",
               "Sign in with your username and new password.",
             ][step]
           }
@@ -381,7 +382,6 @@ function Recovery({ back }) {
                     name="password"
                     type="password"
                     autoComplete="new-password"
-                    minLength={10}
                     maxLength={128}
                     required
                   />
@@ -392,7 +392,6 @@ function Recovery({ back }) {
                     name="repeat"
                     type="password"
                     autoComplete="new-password"
-                    minLength={10}
                     maxLength={128}
                     required
                   />
@@ -868,7 +867,7 @@ function App({ id, db, exit, reload, commit }) {
                     </td>
                     <td>
                       {r
-                        ? x.time
+                        ? scheduleLabel(x)
                         : batches.filter((m) => m.branch === x.id).length}
                     </td>
                     <td>{students.filter((m) => m[key] === x.id).length}</td>
@@ -940,8 +939,9 @@ function App({ id, db, exit, reload, commit }) {
                 <h2>My training</h2>
                 <Grade value={u.grade} />
                 <p>
-                  {name(db.batches, u.batch)} · {by(db.batches, u.batch)?.time}{" "}
-                  · {rate(db.attendance.filter((m) => m.student === u.id))}
+                  {name(db.batches, u.batch)} ·{" "}
+                  {scheduleLabel(by(db.batches, u.batch))} ·{" "}
+                  {rate(db.attendance.filter((m) => m.student === u.id))}
                 </p>
               </div>
               <button onClick={() => M("My training")}>View history</button>
@@ -954,7 +954,9 @@ function App({ id, db, exit, reload, commit }) {
                 key={b.id}
                 title={b.name}
                 body={
-                  b.time + " • " + rate(now.filter((x) => x.batch === b.id))
+                  classTime(b, days[new Date().getDay()]) +
+                  " • " +
+                  rate(now.filter((x) => x.batch === b.id))
                 }
                 click={() => {
                   go("Attendance");
@@ -972,16 +974,18 @@ function App({ id, db, exit, reload, commit }) {
       next = Array.from({ length: 8 }, (_, i) => offset(i)).find(
         (d) =>
           b.days.includes(days[new Date(d + "T12:00").getDay()]) &&
-          new Date(d + "T" + b.time) > new Date(),
+          new Date(
+            d + "T" + classTime(b, days[new Date(d + "T12:00").getDay()]),
+          ) > new Date(),
       );
     return (
       <>
         <Stats
           list={[
             [u.belt + " belt", grades[u.grade - 1]?.rank || "Review", Medal],
-            ["Attendance", rate(attendance), ClipboardCheck],
+            ["Overall attendance", rate(attendance), ClipboardCheck],
             [
-              "Since grading",
+              u.graded ? "Since grading" : "Since joining",
               attendance.filter(
                 (a) =>
                   (u.graded ? a.date > u.graded : a.date >= u.joined) &&
@@ -989,7 +993,15 @@ function App({ id, db, exit, reload, commit }) {
               ).length,
               GraduationCap,
             ],
-            ["Next class", next ? fmt(next) : "—", CalendarDays],
+            [
+              "Next class",
+              next
+                ? fmt(next) +
+                  " · " +
+                  classTime(b, days[new Date(next + "T12:00").getDay()])
+                : "—",
+              CalendarDays,
+            ],
           ]}
         />
         {schedule()}
@@ -1006,9 +1018,10 @@ function App({ id, db, exit, reload, commit }) {
     return (
       <section>
         <h2>
-          {b.name} · {b.time}
+          {b.name}
+          {!b.day_times && " · " + b.time}
         </h2>
-        <p>{b.days.join(" · ")}</p>
+        <p>{b.day_times ? scheduleLabel(b) : b.days.join(" · ")}</p>
         <p>
           Master {team(b, masters)} · {branches[0].name}
         </p>
@@ -1021,13 +1034,41 @@ function App({ id, db, exit, reload, commit }) {
         <section key={i}>
           <small>
             <i />
-            {x.scope} {name([...branches, ...batches], x.target)} ·{" "}
-            {fmt(x.date)}
+            {x.audience === "person"
+              ? x.recipients.includes(id)
+                ? "For you"
+                : x.recipients.length > 1
+                  ? x.recipients.length + " recipients"
+                  : "To " + name(db.users, x.recipient_id)
+              : x.audience === "assigned"
+                ? "Students"
+                : [
+                    x.scope,
+                    x.target && name([...branches, ...batches], x.target),
+                    x.audience === "masters"
+                      ? "Masters"
+                      : x.audience === "students"
+                        ? "Students"
+                        : "",
+                  ]
+                    .filter(Boolean)
+                    .join(" · ")}{" "}
+            · {fmt(x.date)}
           </small>
+          {x.recipients?.length > 1 && (
+            <details>
+              <summary>View recipients</summary>
+              <p>
+                {x.recipients
+                  .map((person) => name(db.users, person))
+                  .join(", ")}
+              </p>
+            </details>
+          )}
           <h3>{x.title}</h3>
           <p>{x.body}</p>
           {(!r ||
-            (r === 1 && x.scope === "Branch" && x.target === u.branch) ||
+            (r === 1 && x.created_by === id) ||
             (r === 2 && x.created_by === id)) && (
             <button className="link" onClick={() => edit("Announcement", x)}>
               Edit notice
@@ -1098,11 +1139,12 @@ function App({ id, db, exit, reload, commit }) {
           </section>
           <section>
             <h2>At-risk students</h2>
+            <p>Inactive login or three or more absences in a row.</p>
             {risk.map((x) => (
               <Row
                 key={x.id}
                 title={x.name}
-                body={x.active ? "3+ consecutive absences" : "Inactive"}
+                body={x.active ? "3+ consecutive absences" : "Inactive login"}
                 click={() => edit("Student", x)}
               />
             ))}
@@ -1734,8 +1776,8 @@ function Directory({
             student && name(batches, x.batch),
             student && (grades[x.grade - 1]?.name || x.belt),
             x.masters && team(x, masters),
-            x.time,
-            x.days?.join(" "),
+            x.days && scheduleLabel(x),
+            !x.day_times && x.days?.join(" "),
           ]
             .filter(Boolean)
             .join(" · ")}
@@ -1794,7 +1836,6 @@ function Editor({
         onChange={k === "name" ? (e) => setName(e.target.value) : undefined}
         autoFocus={!!again && k === "name"}
         type={type}
-        minLength={type === "password" ? 10 : undefined}
         autoComplete={type === "password" ? "new-password" : "off"}
         required={required}
         defaultValue={val}
@@ -1832,13 +1873,61 @@ function Editor({
       delete v.search;
       v.days = form.getAll("days");
       if (!v.days.length) return E("Select training days.");
+      v.day_times = form.has("custom")
+        ? Object.fromEntries(v.days.map((d) => [d, form.get("time-" + d)]))
+        : null;
+      if (v.day_times) v.time = v.day_times[v.days[0]];
+      const selected = form.getAll("members").map((key) => by(db.users, key));
+      if (
+        selected.some(
+          (person) => !person || person.branch !== b || !person.batch,
+        )
+      )
+        return E(
+          "The roster changed. Reopen the batch and review your selection.",
+        );
+      v.moves = Object.fromEntries(
+        selected.map((person) => [person.id, person.batch]),
+      );
+      if (selected.length) {
+        const summary = selected
+          .map(
+            (person) =>
+              person.name +
+              " (" +
+              person.login +
+              ") · " +
+              name(batches, person.batch),
+          )
+          .join("\n");
+        if (
+          !confirm(
+            "Move " +
+              selected.length +
+              " student(s) to " +
+              v.name +
+              "? They will leave their current batch. Attendance and grades will be kept.\n\n" +
+              summary,
+          )
+        )
+          return;
+      }
     }
     if (post) {
-      if (v.target === "global") v.target = "";
-      let target = v.target,
-        scope = !target ? "Global" : by(branches, target) ? "Branch" : "Batch";
+      if (v.audience === "person") {
+        v.recipients = [...new Set(form.getAll("recipient"))];
+        if (!v.recipients.length) return E("Select at least one recipient.");
+      }
+      const scope =
+        v.audience === "batch"
+          ? "Batch"
+          : r || v.audience === "branch"
+            ? "Branch"
+            : "Global";
+      if (scope === "Branch" && r) v.target = u.branch;
+      if (["batch", "branch"].includes(v.audience)) v.audience = "everyone";
       return save(fresh ? "Announcement posted" : "Announcement updated", () =>
-        record(kind, x.id, { ...v, scope }, u.id),
+        record(kind, x.id, { ...v, scope, copies: x.copies }, u.id),
       );
     }
     if (!batch) v.active = x.id === u.id ? true : form.has("active");
@@ -1922,23 +2011,19 @@ function Editor({
   return (
     <>
       {" "}
-      <form onSubmit={submit}>
+      <form onSubmit={submit} onChange={post && err ? () => E("") : undefined}>
         {cred ? (
           <h3>
             {x.name} · {x.login}
           </h3>
         ) : post ? (
           <>
-            {fresh &&
-              pick(
-                "target",
-                "Audience",
-                r === 2
-                  ? batches
-                  : r
-                    ? branches
-                    : [{ id: "global", name: "All Branches" }, ...branches],
-              )}
+            {fresh && (
+              <Audience {...{ u, branches, batches }} users={db.users} />
+            )}
+            {x.copies?.length > 1 && (
+              <p>Changes apply to all {x.copies.length} recipients.</p>
+            )}
             {field("title", "Title")}
             <label>
               Notice
@@ -1978,27 +2063,35 @@ function Editor({
             )}
             {batch && (
               <>
-                <MasterPicker
+                <PeoplePicker
+                  label="Assigned Masters"
+                  field="masters"
                   key={b}
                   initial={x.masters}
                   choices={masters.filter(
                     (m) => m.branch === b && (!x.id || m.batch !== x.id),
                   )}
                 />
-                {field("time", "Class time", "time")}
-                <div className="flex flex-wrap gap-3">
-                  {days.map((d) => (
-                    <label key={d}>
-                      <input
-                        type="checkbox"
-                        name="days"
-                        defaultChecked={x.days?.includes(d)}
-                        value={d}
-                      />
-                      {d}
-                    </label>
-                  ))}
-                </div>
+                <Schedule batch={x} />
+                <PeoplePicker
+                  key={"members-" + b}
+                  field="members"
+                  label="Add existing students"
+                  includeInactive
+                  choices={db.users
+                    .filter(
+                      (person) =>
+                        person.role === 3 &&
+                        !person.archived &&
+                        person.branch === b &&
+                        person.batch &&
+                        person.batch !== x.id,
+                    )
+                    .map((person) => ({
+                      ...person,
+                      detail: name(batches, person.batch),
+                    }))}
+                />
               </>
             )}
             {!batch &&
@@ -2065,9 +2158,7 @@ function Editor({
                 )}
                 {field(
                   "password",
-                  fresh
-                    ? "Password (10+ characters)"
-                    : "New password (optional, 10+ characters)",
+                  fresh ? "Password" : "New password (optional)",
                   "password",
                   fresh,
                   "",

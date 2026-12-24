@@ -114,7 +114,7 @@ async function check(a, t, status, expected, auth = true) {
         action: "manage",
         kind: "Credential",
         id: id(t),
-        values: { login: "member", password: "test-fixture" },
+        values: { login: "member", password: "fixture" },
       }),
     }),
   );
