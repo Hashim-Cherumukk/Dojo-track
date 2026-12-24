@@ -1,30 +1,50 @@
 import React, { useState, useRef, useEffect } from "react";
-import { RotateCw, Undo2, Search, X, Trash2 } from "lucide-react";
+import { RotateCw, Undo2, Search, X, Trash2, ChevronDown } from "lucide-react";
 import { removeRecord } from "./api";
 
-export function MasterPicker({ choices, initial = [] }) {
+export function PeoplePicker({ choices, initial = [], label, field, single = false, includeInactive = false }) {
+  const [open, expand] = useState(false);
+  const root = useRef(null);
+  useEffect(() => {
+    if (!open) return;
+    function outside(event) {
+      if (!root.current?.contains(event.target)) expand(false);
+    }
+    document.addEventListener("pointerdown", outside);
+    return () => document.removeEventListener("pointerdown", outside);
+  }, [open]);
   const [selected, set] = useState(initial),
     [query, Q] = useState("");
   const matches = choices.filter(
     (x) =>
-      (x.active || selected.includes(x.id)) &&
-      [x.name, x.login]
+      (includeInactive || x.active || selected.includes(x.id)) &&
+      [x.name, x.login, x.detail]
         .join(" ")
         .toLowerCase()
         .includes(query.trim().toLowerCase()),
   );
   function toggle(id) {
+    if (single) {
+      set(selected.includes(id) ? [] : [id]);
+      expand(false);
+      return;
+    }
     set((prev) =>
       prev.includes(id) ? prev.filter((v) => v !== id) : [...prev, id],
     );
   }
   return (
-    <fieldset className="picker">
-      <legend>Assigned Masters · {selected.length}</legend>
-      <div className="tools">
+    <fieldset className="picker" ref={root} onKeyDown={e=>{
+        if(e.key==="Escape" && open){e.stopPropagation();expand(false);root.current.querySelector("button").focus();}
+      }}>
+      <button type="button" className="pickerToggle" aria-expanded={open}
+        onClick={()=>{Q("");expand(!open)}}>
+        {label} · {selected.length}<ChevronDown size={16}/>
+      </button>
+      <div className="tools chosenPeople">
         {selected.map((id) => (
           <React.Fragment key={id}>
-            <input type="hidden" name="masters" value={id} />
+            <input type="hidden" name={field} value={id} />
             <button type="button" onClick={() => toggle(id)}>
               {choices.find((x) => x.id === id)?.name || "Unavailable"}
               <X size={13} />
@@ -32,10 +52,10 @@ export function MasterPicker({ choices, initial = [] }) {
           </React.Fragment>
         ))}
       </div>
-      <label className="lookup">
+      {open && <><label className="lookup">
         <Search size={16} />
         <input
-          placeholder="Search by name or username"
+          autoFocus aria-label={"Search "+label} placeholder="Search by name or username"
           value={query}
           onChange={(e) => Q(e.target.value)}
           onKeyDown={(e) => {
@@ -53,13 +73,13 @@ export function MasterPicker({ choices, initial = [] }) {
             />
             {x.name}
             <small>
-              {x.login}
+              {x.login}{x.detail && " · "+x.detail}
               {!x.active && " · inactive"}
             </small>
           </label>
         ))}
-        {!matches.length && <p>No matching Masters in this branch.</p>}
-      </div>
+        {!matches.length && <p>No matching people.</p>}
+      </div></>}
     </fieldset>
   );
 }

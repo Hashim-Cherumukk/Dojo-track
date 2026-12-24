@@ -630,7 +630,7 @@ export function Bulk({ branches, batches, db, r, save }) {
                       phone: "Phone (optional)",
                       grade: "Grade",
                       login: "Username",
-                      password: "Password (10+ characters)",
+                      password: "Password",
                     }[key]
                   }
                   {key === "grade" ? (
@@ -646,7 +646,6 @@ export function Bulk({ branches, batches, db, r, save }) {
                       {...props}
                       required={key !== "phone"}
                       type={key === "password" ? "password" : "text"}
-                      minLength={key === "password" ? 10 : undefined}
                     />
                   )}
                 </label>

@@ -469,3 +469,33 @@ button.danger {
     width: 255px;
   }
 }
+
+.picker .pickerToggle {
+  justify-content: space-between;
+  width: 100%;
+  background: white;
+  color: inherit;
+  min-height: 44px;
+}
+.picker .pickerToggle[aria-expanded="true"] {border-color: var(--red)}
+.picker .pickerToggle[aria-expanded="true"] svg {transform:rotate(180deg)}
+.chosenPeople:not(:empty),.picker .lookup {margin-top:8px}
+.chosenPeople {max-height:118px; overflow:auto}
+.chosenPeople button,.matches label {overflow-wrap:anywhere}
+.matches input {flex-shrink:0}
+.matches small {text-align:right; white-space:normal}
+.classSchedule {display:grid; gap:12px; min-width:0}
+.classSchedule legend {margin-bottom:9px;font-weight:600}
+.weekdayChoices {display:grid; grid-template-columns:repeat(auto-fit,minmax(46px,1fr)); gap:6px}
+.weekdayChoices label {
+  cursor:pointer;
+  justify-items:center;
+  border:1px solid var(--line);
+  padding:8px 0;
+  border-radius:10px;
+}
+.weekdayChoices label:has(:checked){background:#fff3f5;color:var(--red);border-color:#f0a7b2}
+.weekdayChoices input,.customSchedule input {accent-color:var(--red);width:18px;height:18px}
+.classSchedule .customSchedule {display:flex;align-items:center;gap:10px;cursor:pointer}
+.classSchedule .weekdayTime {grid-template-columns:60px minmax(0,1fr);align-items:center}
+.weekdayTime input {min-width:0;width:100%}

@@ -263,18 +263,31 @@ export function record(kind, id, v, actor) {
             scope: v.scope.toLowerCase(),
             target_id: v.target || null,
             created_by: actor,
+            audience: v.audience || "everyone",
+            recipient_id: v.recipient || null,
           })
       ).select(),
       "notices",
     );
   }
   if (kind === "Batch" || (kind === "Branch" && id)) {
+    if (kind === "Batch" && Object.keys(v.moves || {}).length) {
+      return client.rpc("save_batch_with_students", {
+        target: id || null, campus: v.branch, class_name: v.name,
+        instructors: v.masters, weekdays: v.days, common_time: v.time,
+        times: v.day_times, moves: v.moves,
+      }).then(({error}) => {
+        if (error) throw Error("Batch not saved. Check the schedule and refresh the student roster.");
+        // Refresh both the batch and student lists following the transaction.
+      });
+    }
     const q = client.from(kind === "Batch" ? "batches" : "branches");
     const row =
       kind === "Batch"
         ? {
             name: v.name,
             time_slot: v.time,
+            day_times: v.day_times || null,
             days: v.days,
             master_id: v.masters[0],
             co_masters: v.masters.slice(1),
