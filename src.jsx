@@ -30,6 +30,7 @@ import {
   ChevronDown,
   ChevronRight,
   ChevronLeft,
+  Camera,
   PanelLeft,
   Bell,
   Plus,
@@ -632,6 +633,75 @@ function Portal() {
       </article>
     );
   return <App key={id} {...{ id, db, exit, reload, commit }} />;
+}
+function ProfilePanel({ user, db, save, open }) {
+  const [editing, setEditing] = useState(false);
+  const batch = by(db.batches, user.batch);
+  return (
+    <div className="profilePanel">
+      <div className="profileHero">
+        <Avatar x={user} refresh={db.photoVersion || 0} />
+        <div>
+          <strong>{user.name}</strong>
+          <p>@{user.login}</p>
+          <span className="roleTag">{roles[user.role]}</span>
+        </div>
+        <button
+          aria-label="Edit photo"
+          aria-expanded={editing}
+          onClick={() => setEditing(!editing)}
+        >
+          <Camera />
+        </button>
+      </div>
+      {editing && <Photo x={user} hideAvatar save={save} />}
+      <dl className="profileInfo">
+        <div>
+          <dt>
+            <Building2 />
+            Dojo
+          </dt>
+          <dd>
+            {user.role === 0 ? "All dojos" : name(db.branches, user.branch)}
+          </dd>
+        </div>
+        {batch && (
+          <div>
+            <dt>
+              <CalendarDays />
+              Batch
+            </dt>
+            <dd>{batch.name}</dd>
+          </div>
+        )}
+        {user.grade && (
+          <div>
+            <dt>
+              <Medal />
+              Rank
+            </dt>
+            <dd>
+              <Grade value={user.grade} fallback={user.belt} />
+            </dd>
+          </div>
+        )}
+      </dl>
+      <div className="profileLinks">
+        {batch && (
+          <button onClick={() => open("My training")}>
+            <BookOpen />
+            My training
+            <ChevronRight />
+          </button>
+        )}
+        <Install profile />
+      </div>
+      <button className="profileExit" onClick={() => open("Sign out?")}>
+        <LogOut />
+        Sign out
+      </button>
+    </div>
+  );
 }
 function App({ id, db, exit, reload, commit }) {
   const [saving, busy] = useState(false),
@@ -1492,7 +1562,10 @@ function App({ id, db, exit, reload, commit }) {
           }}
           onKeyDown={(e) => e.key === "Escape" && M("")}
         >
-          <section role="dialog">
+          <section
+            role="dialog"
+            className={modal === "Profile" ? "profileSheet" : undefined}
+          >
             <div className="between">
               <h2>
                 {typeof modal === "string"
@@ -1604,21 +1677,7 @@ function App({ id, db, exit, reload, commit }) {
             ) : modal === "More" ? (
               <nav>{nav.map(navButton)}</nav>
             ) : modal === "Profile" ? (
-              <>
-                <h3>
-                  {u.name} · {roles[r]}
-                </h3>
-                <p>{u.login}</p>
-                <Photo x={u} save={save} />
-                <Install profile />
-                {u.batch && (
-                  <button onClick={() => M("My training")}>My training</button>
-                )}
-                <button className="mt-5" onClick={() => M("Sign out?")}>
-                  <LogOut />
-                  Sign out
-                </button>
-              </>
+              <ProfilePanel user={u} db={db} save={save} open={M} />
             ) : modal === "Activity" ? (
               <Activity
                 events={db.events}
