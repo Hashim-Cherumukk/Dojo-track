@@ -341,4 +341,91 @@ await count(reminder, 1);
 await as(9);
 await count(reminder, 0);
 console.log("Multi-recipient visibility and atomic delivery passed");
+await db.exec("reset role");
+await db.exec(readFileSync("supabase/sessions.sql", "utf8"));
+await as(3);
+const lessonBatch = "(select id from batches where name='Mixed hours')";
+const quick = (batch) =>
+  db.query(
+    `select edit_class(${batch},null,null,current_date,'21:30',true,false,null) id`,
+  );
+await assert.rejects(quick(id(2)));
+await assert.rejects(db.exec(`select personal_login(${id(3)},'newlogin')`));
+const key = "'" + (await quick(lessonBatch)).rows[0].id + "'";
+const sessionMark = (version, prior, status) =>
+  db.exec(
+    `select mark_class(${lessonBatch},current_date,${key},${version},'${JSON.stringify([{ student_id: id(8).slice(1, -1), prior, status }])}')`,
+  );
+const another = await db.query(
+  `select edit_class(${lessonBatch},null,current_date,current_date,'07:00',false,false,null) id`,
+);
+const first = "'" + another.rows[0].id + "'";
+await db.exec(
+  `select mark_class(${lessonBatch},current_date,${first},1,'${JSON.stringify([{ student_id: id(8).slice(1, -1), prior: null, status: "present" }])}')`,
+);
+const totals = async () =>
+  (
+    await db.query(
+      `select class_summary(current_date,current_date,null,${lessonBatch},null,'day')->'points' as pts`,
+    )
+  ).rows[0].pts[0];
+await sessionMark(1, null, "absent");
+await as(1);
+assert.equal((await totals()).total, 1);
+await as(3);
+await assert.rejects(sessionMark(1, "absent", "present"));
+await sessionMark(2, "absent", "present");
+await count("roll_changes", 1);
+await as(8);
+await count("attendance", 3);
+await count("roll_changes", 0);
+await assert.rejects(quick(lessonBatch));
+await as(1);
+const summary = async () =>
+  (
+    await db.query(
+      "select class_summary(current_date,current_date,null,null,null,'day') s",
+    )
+  ).rows[0].s;
+assert.ok((await summary()).points.length);
+assert.equal((await totals()).total, 2);
+await as(2);
+assert.equal((await summary()).masters, null);
+await as(3);
+await db.exec(
+  `select edit_class(${lessonBatch},${key},null,current_date,'21:30',true,true,3)`,
+);
+await assert.rejects(sessionMark(4, "present", "absent"));
+await as(1);
+assert.equal((await totals()).total, 1);
+await as(3);
+await db.exec(`select change_roster(${id(8)},${lessonBatch},null)`);
+await as(8);
+await count("student_profiles where batch_id is null", 1);
+await count("attendance", 3);
+await as(3);
+await count("available_students()", 1);
+await assert.rejects(db.exec(`select change_roster(${id(8)},null,${id(2)})`));
+await db.exec(`select change_roster(${id(8)},null,${lessonBatch})`);
+console.log(
+  "Class sessions, corrections, scoped access and roster changes passed",
+);
+await db.exec(
+  `select edit_schedule(${lessonBatch},'Mixed hours','{Mon,Tue}','07:00',null)`,
+);
+await assert.rejects(
+  db.exec(`select edit_schedule(${id(2)},'Invalid','{Tue}','07:00',null)`),
+);
+await as(1);
+await db.exec(
+  `reset role; update student_profiles set last_grading_date=current_date-1 where user_id=${id(8)}`,
+);
+await as(1);
+await db.exec(
+  `select promote_batch(${lessonBatch},current_date,jsonb_build_object(${id(8)}::text,(select grade from student_profiles where user_id=${id(8)})))`,
+);
+await count(
+  "belt_history where instructors is not null and cardinality(instructors)=1",
+  1,
+);
 await db.close();

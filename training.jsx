@@ -2,7 +2,7 @@ import { DeleteControl, Crop } from "./controls";
 import React, { useState, useEffect, useRef } from "react";
 import { Camera, Medal, ArrowRight, FileDown, Printer, X } from "lucide-react";
 import { client, record } from "./api";
-import { belts, rate, today } from "./data";
+import { belts, rate, today, counted } from "./data";
 import "./training.css";
 
 const colour = [
@@ -214,10 +214,11 @@ function stats(s, marks) {
   const rows = marks
     .filter(
       (m) =>
+        counted(m) &&
         m.student === s.id &&
         (!s.graded ? m.date >= s.joined : m.date > s.graded),
     )
-    .sort((a, b) => b.date.localeCompare(a.date));
+    .sort((a, b) => (b.date + b.time).localeCompare(a.date + a.time));
   const days = Math.floor(
     (Date.parse(today) - Date.parse(s.graded || s.joined)) / 86400000,
   );
@@ -255,7 +256,7 @@ export function History({ x, db, save, admin = false }) {
           </div>
           <p>
             {[
-              save && h.actor,
+              h.instructors?.length && "Masters · " + h.instructors.join(", "),
               h.branch_name,
               h.batch_name,
               h.reason === "Promotion" && h.attended + " attended",
@@ -676,7 +677,12 @@ export function Reports({ students, batches, attendance }) {
   const selected = roster.filter((s) => !person || s.id === person);
   const byStudent = new Map();
   for (const m of attendance) {
-    if (!m.date.startsWith(month) || (batch && batch !== m.batch)) continue;
+    if (
+      !counted(m) ||
+      !m.date.startsWith(month) ||
+      (batch && batch !== m.batch)
+    )
+      continue;
     if (!byStudent.has(m.student)) byStudent.set(m.student, []);
     byStudent.get(m.student).push(m);
   }
@@ -692,7 +698,9 @@ export function Reports({ students, batches, attendance }) {
         (status) => a.filter((m) => m.status === status).length,
       ),
       rate(a),
-      a.map((m) => m.date.slice(-2) + " " + m.status[0]).join(", "),
+      a
+        .map((m) => m.date.slice(-2) + " " + (m.time || "") + " " + m.status[0])
+        .join(", "),
     ];
   });
   const table = [

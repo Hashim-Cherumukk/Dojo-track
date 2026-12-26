@@ -1,5 +1,7 @@
 # DojoTrack · Supabase setup
 
+Existing installations through schedules.sql should follow [the class sessions upgrade](TRAINING.md#class-sessions-and-analytics) before deploying this version.
+
 For the training release, see [upgrade and rollout instructions](TRAINING.md). New projects must also apply supabase/training.sql after the base schema.
 
 This is a fresh installation. Do not run the schema on a database that already has the old prototype schema. No browser demo accounts, sample data or passwords are imported.

@@ -144,7 +144,7 @@ Deno.serve(async (req) => {
       ?.match(/^Bearer ([^\s]+)$/i)?.[1];
     if (
       !token ||
-      !["manage", "delete"].includes(action) ||
+      !["manage", "delete", "personal"].includes(action) ||
       typeof kind !== "string"
     )
       return deny();
@@ -153,6 +153,53 @@ Deno.serve(async (req) => {
       error: authError,
     } = await admin.auth.getUser(token);
     if (authError || !actor) return deny();
+    if (action === "personal") {
+      if (
+        !actor.email ||
+        id ||
+        typeof details.current !== "string" ||
+        !details.current ||
+        (password !== undefined && (typeof password !== "string" || !password))
+      )
+        return deny();
+      const verifier = createClient(
+        url,
+        Deno.env.get("SUPABASE_ANON_KEY")!,
+        options,
+      );
+      const { data, error } = await verifier.auth.signInWithPassword({
+        email: actor.email,
+        password: details.current,
+      });
+      if (error || data.user?.id !== actor.id) return deny();
+      await verifier.auth.signOut({ scope: "local" });
+      const rename = await admin.rpc("personal_login", {
+        actor: actor.id,
+        username: login,
+      });
+      if (rename.error)
+        return rename.error.code === "23505"
+          ? respond({ error: "That username is taken." }, 409)
+          : deny();
+      if (password !== undefined) {
+        const change = await admin.auth.admin.updateUserById(actor.id, {
+          password,
+        });
+        if (change.error)
+          return respond(
+            {
+              error:
+                "Username saved. Password unchanged. Check your password requirements.",
+            },
+            400,
+          );
+        await admin.rpc("log_password_reset", {
+          actor: actor.id,
+          subject: actor.id,
+        });
+      }
+      return respond({ ok: true });
+    }
     if (action === "delete") {
       if (
         !uuid(id) ||
@@ -228,7 +275,10 @@ Deno.serve(async (req) => {
       });
       if (error)
         return respond(
-          { error: "Unable to create login. Check the Supabase password policy." },
+          {
+            error:
+              "Unable to create login. Check the Supabase password policy.",
+          },
           400,
         );
       subject = data.user.id;

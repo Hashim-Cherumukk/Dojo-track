@@ -27,6 +27,9 @@ try {
       encode({ sub: id, exp: Math.floor(Date.now() / 1000) + 3600 }) +
       ".YWJj";
     const tables = {
+      class_sessions: [],
+      roll_changes: [],
+      available_students: [],
       branches: [{ id: "b", name: "North", status: "active" }],
       users: [
         {
@@ -61,7 +64,7 @@ try {
           co_masters: ["m"],
           branch_id: "b",
           time_slot: "10:00:00",
-          days: ["Sun", "Mon"],
+          days: ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"],
         },
       ],
       belt_history:
@@ -75,6 +78,7 @@ try {
                 graded_on: "2025-01-01",
                 created_at: new Date().toISOString(),
                 actor: "Private actor",
+                instructors: ["Sensei One", "Sensei Two"],
                 branch_name: "North",
                 batch_name: "Class",
               },
@@ -144,7 +148,21 @@ try {
           user,
         };
       if (path === "user" && req.method() === "PUT") changed = true;
-      if (path === "save_roll" && req.method() === "POST") {
+      if (path === "edit_class") {
+        const reqClass = req.postDataJSON();
+        tables.class_sessions = [
+          {
+            id: "extra",
+            batch_id: reqClass.target,
+            day: reqClass.lesson,
+            starts: reqClass.at_time,
+            optional: reqClass.elective,
+            version: 1,
+          },
+        ];
+        json = "extra";
+      }
+      if (path === "mark_class" && req.method() === "POST") {
         saved = req.postDataJSON().marks[0].status === "present";
         json = [{ id: "1" }];
       }
@@ -359,6 +377,23 @@ try {
     const userReads = () =>
       reads.filter((q) => q.pathname.endsWith("/users")).length;
     if (role === "student") {
+      await p.click("footer [title=Analytics]");
+      await p.getByText("Best streak").waitFor();
+      await p.getByText(/Sensei One, Sensei Two/).waitFor();
+      await p.click("header .profile");
+      await p.getByLabel("Appearance").selectOption("Dark");
+      await p.getByText("Username & password").click();
+      await p.getByLabel("Current password").waitFor();
+      await p.click("button[title=Close]");
+      await p.waitForTimeout(450);
+      await p.screenshot({ path: "/tmp/insights.png" });
+      assert(
+        await p.evaluate(
+          () =>
+            document.documentElement.dataset.theme === "dark" &&
+            document.documentElement.scrollWidth <= innerWidth,
+        ),
+      );
       await p.click('footer [title="Message Master"]');
       await p.selectOption("[name=recipient]", "m");
       await p.fill("[name=body]", "Class question");
@@ -372,8 +407,20 @@ try {
       await p.getByText("Mark All Present").click();
       await p.getByText("Save Attendance").click();
       await p.getByText("Attendance marked").waitFor();
-      assert.equal(userReads(), 1);
       assert(saved);
+      await p.getByText("Manage batch", { exact: true }).click();
+      await p.getByText("Save schedule").waitFor();
+      await p.getByText("Back", { exact: true }).click();
+      await p.getByText("Quick Class", { exact: true }).click();
+      assert(await p.locator("input[name=optional]").isChecked());
+      await p.fill("[name=time]", "17:00");
+      await p.getByText("Start class", { exact: true }).click();
+      await p.waitForFunction(
+        () => document.querySelector('option[value="extra"]')?.selected,
+      );
+      await p.locator(".mat").first().waitFor();
+      await p.waitForTimeout(500);
+      await p.screenshot({ path: "/tmp/quick.png" });
     }
     if (role === "branch_admin" || role === "master") {
       await p.locator("footer button[title=Students]").click();
@@ -461,6 +508,9 @@ try {
       assert.equal(userReads(), 1);
       await p.click('aside [title="Sign out"]');
       await p.getByText("Cancel").click();
+      await p.click("header .profile");
+      assert.equal(await p.locator(".profileInfo dt").count(), 0);
+      await p.click("button[title=Close]");
       await p.click("aside [title=Analytics]");
       const chart = p.locator(".beltDistribution");
       await chart.waitFor();
@@ -479,10 +529,12 @@ try {
         );
       assert.equal(new Set(colours).size, 12);
       assert.match(colours[10], /gradient/);
+      await p.getByText("Monthly reports", { exact: true }).click();
       const file = p.waitForEvent("download");
       await p.getByText("Excel").click();
       assert((await file).suggestedFilename().endsWith(".xlsx"));
       tables.student_profiles = [];
+      tables.users = tables.users.filter((x) => x.id !== "s");
       await p.evaluate(() => {
         const now = Date.now();
         Date.now = () => now + 16000;

@@ -35,12 +35,21 @@ globalThis.fetch = async (input, init) => {
     idx = Number(url.searchParams.get("id")?.slice(-12));
   if (path === "/rest/v1/rpc/account_identity")
     return Response.json([{ uid: id(0), mail: "main@example.invalid" }]);
+  if (path === "/auth/v1/logout") return new Response(null, { status: 204 });
+  if (path === "/rest/v1/rpc/personal_login") {
+    const args = JSON.parse(init.body);
+    assert.deepEqual(args, { actor: id(actor), username: "newuser" });
+    writes.push("personal");
+    return new Response(null, { status: 204 });
+  }
   if (path === "/auth/v1/token")
     return Response.json({
       access_token: "test",
       refresh_token: "test",
       expires_in: 3600,
-      user: { id: id(0) },
+      user: {
+        id: id(JSON.parse(init.body).password === "correct" ? actor : 0),
+      },
     });
   if (path === "/rest/v1/rpc/remove_unused") {
     const args = JSON.parse(init.body);
@@ -60,7 +69,8 @@ globalThis.fetch = async (input, init) => {
     writes.push("auth");
     return Response.json({ id: id(5) });
   }
-  if (path === "/auth/v1/user") return Response.json({ id: id(actor) });
+  if (path === "/auth/v1/user")
+    return Response.json({ id: id(actor), email: "member@example.invalid" });
   if (path === "/rest/v1/users")
     return Response.json({
       role: users[idx],
@@ -167,6 +177,23 @@ try {
     values: { login: "example", password: "test-password" },
   });
   assert.equal(login.status, 200);
+  for (const role of [0, 1, 3, 5]) {
+    actor = role;
+    writes.length = 0;
+    const personal = (current, extra = {}) =>
+      submit({
+        action: "personal",
+        kind: "Credential",
+        values: { login: "NewUser", current, password: "changed" },
+        ...extra,
+      });
+    assert.equal((await personal("correct", { id: id(6) })).status, 403);
+    if (actor) assert.equal((await personal("wrong")).status, 403);
+    assert.deepEqual(writes, []);
+    assert.equal((await personal("correct")).status, 200);
+    assert.deepEqual(writes, ["personal", "password"]);
+  }
+  console.log("Personal credentials passed for all roles");
   const remove = () =>
     submit({
       action: "delete",
