@@ -1,207 +1,220 @@
 import React, { useState } from "react";
-import { today, iso, rate, counted, belts } from "./data";
-import { History, grades, Reports } from "./training";
-import { OnDemand } from "./OnDemand";
-import { accounts, readMarks } from "./api";
-import { ClassHistory, rpc } from "./Classes";
-import { KeyRound } from "lucide-react";
-import "./night.css";
+import { today, iso, counted, belts, rate } from "./data";
+import { grades, Reports } from "./training";
+import { rpc, HistoryDetails, label } from "./Classes";
+import { readMarks } from "./api";
+import { OnDemand, useQuery } from "./OnDemand";
+import {
+  usePeriod,
+  Filters,
+  Line,
+  Breakdown,
+  Ring,
+  Heat,
+  pct,
+  sum,
+  Delta,
+  dayName,
+  dateOf,
+} from "./Charts";
+import { Printer, CalendarDays, List } from "lucide-react";
 
-const media = matchMedia("(prefers-color-scheme: dark)");
-function theme() {
-  const value = localStorage.getItem("dojo-theme") || "Light";
-  document.documentElement.dataset.theme =
-    value === "Dark" || (value === "System" && media.matches)
-      ? "dark"
-      : "light";
-}
-theme();
-media.addEventListener?.("change", theme);
-export function Settings({ user, save }) {
-  const [edit, E] = useState(false);
+const find = (items, id) => items.find((x) => x.id === id)?.name || "—";
+function Loading() {
   return (
-    <>
-      <label>
-        Appearance
-        <select
-          defaultValue={localStorage.getItem("dojo-theme") || "Light"}
-          onChange={(e) => {
-            localStorage.setItem("dojo-theme", e.target.value);
-            theme();
-          }}
-        >
-          {["Light", "Dark", "System"].map((x) => (
-            <option key={x}>{x}</option>
-          ))}
-        </select>
-      </label>
-      <button onClick={() => E(!edit)} aria-expanded={edit}>
-        <KeyRound />
-        Username & password
-      </button>
-      {edit && (
-        <form
-          onSubmit={(e) => {
-            e.preventDefault();
-            const { login, password, current } = Object.fromEntries(
-              new FormData(e.currentTarget),
-            );
-            save("Login updated", async () => {
-              await accounts({
-                action: "personal",
-                kind: "Credential",
-                values: { login, current, password: password || undefined },
-              });
-            });
-          }}
-        >
-          <label>
-            Username
-            <input
-              name="login"
-              autoComplete="username"
-              required
-              minLength={2}
-              maxLength={40}
-              defaultValue={user.login}
-            />
-          </label>
-          <label>
-            Current password
-            <input
-              name="current"
-              type="password"
-              autoComplete="current-password"
-              required
-            />
-          </label>
-          <label>
-            New password (optional)
-            <input
-              type="password"
-              name="password"
-              autoComplete="new-password"
-            />
-          </label>
-          <button className="primary">Save login</button>
-        </form>
-      )}
-    </>
-  );
-}
-const percent = (x) =>
-  x?.total ? Math.round((100 * x.attended) / x.total) : null;
-function Graph({ points, compact = false }) {
-  const [selected, S] = useState(null);
-  return (
-    <section>
-      <h2>Attendance trend</h2>
-      {points.length ? (
-        <>
-          <div className={compact ? "graph compactGraph" : "graph"}>
-            {points.map((p) => (
-              <button
-                key={p.label}
-                onClick={() => S(p)}
-                aria-pressed={selected === p}
-              >
-                <b>{percent(p) === null ? "—" : percent(p) + "%"}</b>
-                <span>
-                  <i style={{ height: (percent(p) || 0) + "%" }} />
-                </span>
-                <small>
-                  {compact
-                    ? new Date(p.label + "-01T12:00").toLocaleDateString("en", {
-                        month: "short",
-                      })
-                    : p.label}
-                </small>
-              </button>
-            ))}
-          </div>
-          <p>
-            {selected && points.includes(selected)
-              ? selected.label +
-                " · " +
-                selected.attended +
-                " of " +
-                selected.total +
-                " attended"
-              : "Select a period to see the class count."}
-          </p>
-        </>
-      ) : (
-        <p>No attendance in this period.</p>
-      )}
+    <section className="skeleton" role="status" aria-label="Loading charts">
+      <i style={{ height: 240 }} />
     </section>
   );
 }
-const monthAt = (i) =>
-  iso(new Date(+today.slice(0, 4), +today.slice(5, 7) - 1 + i, 1)).slice(0, 7);
-export function Personal({ u, db, attendance }) {
+function PeriodActivity({ period, team, campus, teacher, revision, children }) {
+  const args = {
+    first_day: period.previous || period.from,
+    last_day: period.to,
+    team: team || null,
+    campus: campus || null,
+    teacher: teacher || null,
+  };
+  const { pending, data } = useQuery(
+    period.valid ? JSON.stringify(args) + revision : null,
+    (signal) => rpc("training_activity", args, signal),
+  );
+  if (!period.valid) return null;
+  if (pending) return pending.type === "p" ? <Loading /> : pending;
+  const sessions = data?.sessions || [];
+  return children({
+    current: sessions.filter((x) => x.day >= period.from),
+    previous: sessions.filter((x) => x.day < period.from),
+    risk: data?.risk || [],
+  });
+}
+const finished = (c) => c.completed && !c.cancelled;
+export function Personal({ u, attendance }) {
+  const period = usePeriod();
   const rows = attendance
     .filter(counted)
     .sort((a, b) => (a.date + a.time).localeCompare(b.date + b.time));
   let streak = 0,
     best = 0;
-  const byMonth = new Map();
-  for (const x of rows) {
+  const data = rows.map((x) => {
     streak = x.status === "Present" ? streak + 1 : 0;
     best = Math.max(best, streak);
-    const k = x.date.slice(0, 7);
-    if (!byMonth.has(k)) byMonth.set(k, []);
-    byMonth.get(k).push(x);
-  }
-  const present = (a) => a.filter((x) => x.status === "Present").length;
-  const recent = rows.filter((x) =>
-    u.graded ? x.date > u.graded : x.date >= u.joined,
-  );
+    return {
+      day: x.date,
+      present: +(x.status === "Present"),
+      absent: +(x.status === "Absent"),
+      excused: +(x.status === "Excused"),
+    };
+  });
+  const now = data.filter((x) => x.day >= period.from && x.day <= period.to);
+  const history = data.filter((x) => x.day < period.from);
+  const month = (n) =>
+    iso(new Date(+today.slice(0, 4), +today.slice(5, 7) - 1 + n, 1)).slice(
+      0,
+      7,
+    );
+  const monthly = (n) => rate(rows.filter((x) => x.date.startsWith(month(n))));
   return (
     <>
+      <Filters period={period} />
+      {period.valid && (
+        <>
+          <Line
+            rows={now}
+            history={history}
+            prior={history.filter((x) => x.day >= period.previous)}
+            rolling
+          />
+          <div className="split">
+            <Breakdown rows={now} />
+            <Heat rows={now} period={period} />
+          </div>
+        </>
+      )}
       <section>
-        <h2>My attendance</h2>
+        <h2>My record</h2>
         <div className="numbers">
           {[
             ["Overall", rate(rows)],
             [
               u.graded ? "Since grading" : "Since joining",
-              present(recent) + " / " + recent.length,
+              rate(
+                rows.filter((x) =>
+                  u.graded ? x.date > u.graded : x.date >= u.joined,
+                ),
+              ),
             ],
             ["Current streak", streak],
             ["Best streak", best],
-            ["This month", rate(byMonth.get(monthAt(0)) || [])],
-            ["Last month", rate(byMonth.get(monthAt(-1)) || [])],
-          ].map(([title, n]) => (
-            <div key={title}>
-              <small>{title}</small>
-              <strong>{n}</strong>
+            ["This month", monthly(0)],
+            ["Last month", monthly(-1)],
+          ].map(([k, v]) => (
+            <div key={k}>
+              <small>{k}</small>
+              <strong>{v}</strong>
             </div>
           ))}
         </div>
-        <div className="tools">
-          {["Present", "Absent", "Excused"].map((s) => (
-            <span className={"pill " + s} key={s}>
-              {s} · {rows.filter((x) => x.status === s).length}
-            </span>
-          ))}
-        </div>
-        <p>
-          Optional classes count only when attended. Cancelled classes are
-          excluded.
-        </p>
-      </section>
-      <Graph
-        compact
-        points={Array.from({ length: 6 }, (_, i) => {
-          const label = monthAt(i - 5),
-            a = byMonth.get(label) || [];
-          return { label, total: a.length, attended: present(a) };
-        })}
-      />
-      <section>
-        <History x={u} db={db} />
       </section>
     </>
+  );
+}
+function Select({ name, value, set, items }) {
+  return (
+    <label>
+      {name}
+      <select value={value} onChange={(e) => set(e.target.value)}>
+        <option value="">All</option>
+        {items.map((x) => (
+          <option key={x.id} value={x.id}>
+            {x.name}
+          </option>
+        ))}
+      </select>
+    </label>
+  );
+}
+function Belts({ roster }) {
+  const items = belts.map((b) => {
+    const g = grades.find((x) => x.belt === b);
+    return {
+      name: b.endsWith("Brown") ? g.name : b,
+      value: roster.filter((x) => x.belt === b).length,
+      paint: g.paint,
+      color: g.paint.startsWith("repeating") ? "#ff8796" : g.paint,
+    };
+  });
+  return (
+    <section>
+      <h2>Belt distribution</h2>
+      <Ring items={items} label="Students" />
+      <ul className="beltDistribution">
+        {items.map((x) => (
+          <li key={x.name} style={{ "--belt": x.paint }}>
+            <span className="beltSwatch" />
+            <span>{x.name}</span>
+            <div className="meter">
+              <div
+                style={{ width: (100 * x.value) / (roster.length || 1) + "%" }}
+              />
+            </div>
+            <span className="beltCount">{x.value}</span>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+function Performance({ groups, rows, prior }) {
+  return (
+    <section>
+      <h2>Batch performance</h2>
+      {groups.map((g) => {
+        const match = (x) => x.batch_id === g.id,
+          a = rows.filter(match);
+        return (
+          <div className="perf" key={g.id}>
+            <div>
+              <b>{g.name}</b>
+              <small>{a.length} classes</small>
+            </div>
+            <Delta rows={a} prior={prior.filter(match)} />
+            <b>{pct(sum(a))}</b>
+          </div>
+        );
+      })}
+    </section>
+  );
+}
+function Activity({ masters, current }) {
+  const groups = new Map();
+  for (const c of current) {
+    if (!c.completed && !c.cancelled) continue;
+    const id = c.conductor;
+    if (!groups.has(id)) groups.set(id, []);
+    groups.get(id).push(c);
+  }
+  return (
+    <section>
+      <h2>Master activity</h2>
+      {[...groups].map(([id, items]) => {
+        const a = items.filter(finished),
+          extra = a.filter((c) => !c.origin).length;
+        return (
+          <div className="perf" key={id || "unknown"}>
+            <div>
+              <b>{id ? find(masters, id) : "Unrecorded"}</b>
+              <small>
+                {a.length - extra} scheduled · {extra} extra ·{" "}
+                {items.length - a.length} cancelled
+              </small>
+            </div>
+            <b>{pct(sum(a))}</b>
+          </div>
+        );
+      })}
+      {!groups.size && <p>No classes recorded.</p>}
+    </section>
   );
 }
 export function Insights({
@@ -212,219 +225,127 @@ export function Insights({
   open,
   revision,
 }) {
-  const [filters, F] = useState({
-      campus: "",
-      teacher: "",
-      team: "",
-      period: "month",
-      first_day: monthAt(-11) + "-01",
-      last_day: today,
-    }),
-    [exporting, E] = useState(false);
-  const { campus, teacher, team, first_day, last_day, period } = filters;
+  const period = usePeriod(),
+    [campus, D] = useState(""),
+    [team, B] = useState(""),
+    [teacher, M] = useState(""),
+    [report, R] = useState(false);
   const within = (x) => !campus || x.branch === campus;
-  const groups = batches.filter(
-    (b) => within(b) && (!teacher || b.masters.includes(teacher)),
-  );
+  const groups = batches.filter(within);
+  const filtered = groups.filter((x) => !team || x.id === team);
   const roster = students.filter(
-    (s) =>
-      within(s) &&
-      (!teacher || groups.some((b) => b.id === s.batch)) &&
-      (!team || s.batch === team),
+    (x) =>
+      within(x) &&
+      (!team || x.batch === team) &&
+      (!teacher ||
+        groups.some((b) => b.id === x.batch && b.masters.includes(teacher))),
   );
-  function field(k, title, options) {
-    const props = {
-      value: filters[k],
-      onChange: (e) =>
-        F({
-          ...filters,
-          ...(k === "campus"
-            ? { team: "", teacher: "" }
-            : k === "teacher"
-              ? { team: "" }
-              : {}),
-          [k]: e.target.value,
-        }),
-    };
-    return (
-      <label>
-        {title}
-        {options ? (
-          <select {...props}>
-            {k !== "period" && <option value="">All</option>}
-            {options.map((x) => (
-              <option value={x.id} key={x.id}>
-                {x.name}
-              </option>
-            ))}
-          </select>
-        ) : (
-          <input type="date" {...props} />
-        )}
-      </label>
-    );
-  }
-  const valid = first_day && last_day && first_day <= last_day;
-  const options = {
-    ...filters,
-    campus: campus || null,
-    teacher: teacher || null,
-    team: team || null,
-  };
+  const dojos = branches.filter((x) => !campus || x.id === campus);
   return (
     <>
-      <section>
-        <h2>Training overview</h2>
-        <div className="fields">
-          {branches.length > 1 && field("campus", "Dojo", branches)}
-          {field("teacher", "Master", masters.filter(within))}
-          {field("team", "Batch", groups)}
-          {field("first_day", "From")}
-          {field("last_day", "Through")}
-          {field(
-            "period",
-            "Group by",
-            ["Day", "Week", "Month", "Year"].map((name) => ({
-              name,
-              id: name.toLowerCase(),
-            })),
-          )}
-        </div>
-        <p>
-          Attendance uses the conducting Master. Student counts use current
-          assignments.
-        </p>
-      </section>
-      {valid ? (
-        <OnDemand
-          resource={JSON.stringify(options) + revision}
-          load={(signal) => rpc("class_summary", options, signal)}
-        >
-          {(summary) => {
-            const join = roster.filter(
-              (x) => x.joined >= first_day && x.joined <= last_day,
-            );
-            const risk = roster.filter((s) => summary.risk?.includes(s.id));
-            return (
-              <>
-                <section>
-                  <h2>Students · {roster.length}</h2>
-                  <div className="numbers">
-                    {[
-                      ["Active", roster.filter((x) => x.active)],
-                      ["Inactive", roster.filter((x) => !x.active)],
-                      ["New enrollments", join],
-                      ["At risk", risk],
-                    ].map(([title, list]) => (
-                      <details key={title}>
-                        <summary>
-                          {title}
-                          <strong>{list.length}</strong>
-                        </summary>
-                        {list.map((x) => (
-                          <button
-                            key={x.id}
-                            onClick={() => open("Student profile", x)}
-                          >
-                            {x.name}
-                          </button>
-                        ))}
-                      </details>
-                    ))}
-                  </div>
-                  <p>
-                    At risk means absent for the last three counted classes in
-                    this period.
-                  </p>
-                  <details>
-                    <summary>Enrollment by month</summary>
-                    {[...new Set(join.map((s) => s.joined.slice(0, 7)))]
-                      .sort()
-                      .map((m) => (
-                        <p key={m}>
-                          {m} ·{" "}
-                          {join.filter((s) => s.joined.startsWith(m)).length}{" "}
-                          joined
-                        </p>
-                      ))}
-                  </details>
-                </section>
-                <Graph points={summary.points || []} />
-                <div className="split">
-                  <section>
-                    <h2>Dojo attendance</h2>
-                    {branches
-                      .filter((x) => !campus || x.id === campus)
-                      .map((b) => {
-                        const entry = summary.dojos?.find((x) => x.id === b.id);
-                        return (
-                          <button
-                            key={b.id}
-                            className="classLine"
-                            onClick={() =>
-                              F({
-                                ...filters,
-                                campus: b.id,
-                                team: "",
-                                teacher: "",
-                              })
-                            }
-                          >
-                            {b.name}
-                            <b>{entry ? percent(entry) + "%" : "—"}</b>
-                          </button>
-                        );
-                      })}
-                  </section>
-                  <section>
-                    <h2>Classes conducted</h2>
-                    {summary.masters?.map((m) => (
-                      <div className="classLine" key={m.id || "unknown"}>
-                        {masters.find((x) => x.id === m.id)?.name ||
-                          "Unrecorded"}
-                        <b>{m.total}</b>
-                      </div>
-                    )) || <p>No completed classes.</p>}
-                  </section>
-                </div>
-                <section>
-                  <h2>Belt distribution</h2>
-                  <ul className="beltDistribution">
-                    {belts.map((belt) => {
-                      const grade = grades.find((g) => g.belt === belt),
-                        count = roster.filter((s) => s.belt === belt).length;
-                      return (
-                        <li key={belt} style={{ "--belt": grade.paint }}>
-                          <span className="beltSwatch" />
-                          <span>
-                            {belt.endsWith("Brown") ? grade.name : belt}
-                          </span>
-                          <div className="meter">
-                            <div
-                              style={{
-                                width:
-                                  (100 * count) / (roster.length || 1) + "%",
-                              }}
-                            />
-                          </div>
-                          <span className="beltCount">{count}</span>
-                        </li>
-                      );
-                    })}
-                  </ul>
-                </section>
-                {team && (
-                  <ClassHistory batch={team} {...{ masters, revision }} />
-                )}
-              </>
-            );
-          }}
-        </OnDemand>
-      ) : (
-        <p>Select a valid date range.</p>
+      <Filters period={period}>
+        {branches.length > 1 && (
+          <Select
+            name="Dojo"
+            value={campus}
+            set={(v) => {
+              D(v);
+              B("");
+              M("");
+            }}
+            items={branches}
+          />
+        )}
+        <Select name="Batch" value={team} set={B} items={groups} />
+        <Select
+          name="Master"
+          value={teacher}
+          set={M}
+          items={masters.filter(within)}
+        />
+      </Filters>
+      {(team || campus || teacher) && (
+        <small>
+          {[
+            campus && find(branches, campus),
+            team && find(groups, team),
+            teacher && find(masters, teacher),
+          ]
+            .filter(Boolean)
+            .join(" · ")}
+        </small>
       )}
-      <button onClick={() => E(!exporting)}>Monthly reports</button>
-      {exporting && (
+      <PeriodActivity {...{ period, team, campus, teacher, revision }}>
+        {({ current, previous, risk }) => {
+          const rows = current.filter(finished),
+            prior = previous.filter(finished),
+            compare = dojos.length > 1 && !team;
+          const alerts = risk
+            .map((a) => ({
+              ...a,
+              s: roster.find((x) => x.id === a.student_id),
+            }))
+            .filter((x) => x.s);
+          return (
+            <>
+              <Line title="Overall attendance" {...{ rows, prior }} />
+              {(compare || filtered.length > 1) && (
+                <Line
+                  title={compare ? "Dojo comparison" : "Batch comparison"}
+                  rows={rows}
+                  groups={compare ? dojos : filtered}
+                  groupBy={compare ? "branch_id" : "batch_id"}
+                />
+              )}
+              <div className="split">
+                <div className="stack">
+                  <Breakdown rows={rows} />
+                  <Heat rows={rows} period={period} />
+                </div>
+                <Belts roster={roster} />
+              </div>
+              <div className="split">
+                <Performance groups={filtered} {...{ rows, prior }} />
+                <Activity {...{ masters, current }} />
+              </div>
+              <section>
+                <h2>At-risk students</h2>
+                <p>
+                  Three consecutive absences or more across the selected and
+                  previous periods.
+                </p>
+                {alerts.map(({ s, missed, last_seen }) => (
+                  <button
+                    className="classLine"
+                    key={s.id}
+                    onClick={() => open("Student profile", s)}
+                  >
+                    <span>
+                      <b>{s.name}</b>
+                      <small>
+                        {find(batches, s.batch)} · Last attended{" "}
+                        {last_seen ? dayName(last_seen) : "unknown"}
+                      </small>
+                    </span>
+                    <b>{missed} missed</b>
+                  </button>
+                ))}
+                {!alerts.length && <p>No alerts.</p>}
+              </section>
+            </>
+          );
+        }}
+      </PeriodActivity>
+      <div className="tools">
+        <button onClick={() => R(!report)}>Monthly reports</button>
+        {!report && (
+          <button onClick={() => window.print()}>
+            <Printer />
+            Print / PDF
+          </button>
+        )}
+      </div>
+      {report && (
         <OnDemand
           resource={"reports" + revision}
           load={(signal) => readMarks(undefined, signal)}
@@ -432,6 +353,189 @@ export function Insights({
           {(attendance) => <Reports {...{ students, batches, attendance }} />}
         </OnDemand>
       )}
+    </>
+  );
+}
+export function ClassHistory({ batches, masters, revision, start }) {
+  const period = usePeriod(),
+    [team, B] = useState(""),
+    [type, T] = useState(""),
+    [calendar, C] = useState(false),
+    [day, D] = useState(""),
+    [month, M] = useState(today.slice(0, 7));
+  const groups = batches.filter((x) => !team || team === x.id);
+  return (
+    <>
+      <Filters period={period}>
+        <Select
+          name="Class type"
+          value={type}
+          set={T}
+          items={["Scheduled", "Extra", "Cancelled"].map((name) => ({
+            name,
+            id: name,
+          }))}
+        />
+      </Filters>
+      <select
+        aria-label="Batch"
+        value={team}
+        onChange={(e) => B(e.target.value)}
+      >
+        <option value="">All batches</option>
+        {batches.map((x) => (
+          <option key={x.id} value={x.id}>
+            {x.name}
+          </option>
+        ))}
+      </select>
+      <PeriodActivity {...{ period, team, revision }}>
+        {({ current, previous }) => {
+          const match = (c) =>
+            !type ||
+            (type === "Cancelled"
+              ? c.cancelled
+              : type === "Extra"
+                ? !c.origin
+                : !!c.origin);
+          const items = current.filter(match),
+            rows = items.filter(finished),
+            prior = previous.filter(match).filter(finished);
+          const list = items
+            .filter(
+              (c) =>
+                !calendar ||
+                (c.day.startsWith(month) && (!day || day === c.day)),
+            )
+            .reverse();
+          return (
+            <>
+              <Line {...{ rows, prior }} />
+              {groups.length > 1 && (
+                <Line
+                  title="Batch comparison"
+                  groups={groups}
+                  groupBy="batch_id"
+                  rows={rows}
+                />
+              )}
+              <div className="numbers historyNumbers">
+                {[
+                  ["Completed", rows.length],
+                  ["Extra", rows.filter((x) => !x.origin).length],
+                  ["Cancelled", items.filter((x) => x.cancelled).length],
+                ].map(([k, n]) => (
+                  <div key={k}>
+                    <small>{k}</small>
+                    <strong>{n}</strong>
+                  </div>
+                ))}
+              </div>
+              <section>
+                <div className="between">
+                  <h2>Class history</h2>
+                  <button
+                    onClick={() => {
+                      C(!calendar);
+                      D("");
+                      M(period.to.slice(0, 7));
+                    }}
+                  >
+                    {calendar ? (
+                      <>
+                        <List />
+                        List
+                      </>
+                    ) : (
+                      <>
+                        <CalendarDays />
+                        Calendar
+                      </>
+                    )}
+                  </button>
+                </div>
+                {calendar && (
+                  <>
+                    <input
+                      aria-label="Month"
+                      type="month"
+                      value={month}
+                      min={period.from.slice(0, 7)}
+                      max={period.to.slice(0, 7)}
+                      onChange={(e) => {
+                        M(e.target.value);
+                        D("");
+                      }}
+                    />
+                    {month && (
+                      <div className="calendar">
+                        {"Mon Tue Wed Thu Fri Sat Sun".split(" ").map((k) => (
+                          <b key={k}>{k}</b>
+                        ))}
+                        {Array.from(
+                          {
+                            length: new Date(
+                              +month.slice(0, 4),
+                              +month.slice(5),
+                              0,
+                            ).getDate(),
+                          },
+                          (_, i) => {
+                            const date =
+                              month + "-" + String(i + 1).padStart(2, "0");
+                            return (
+                              <button
+                                className={date === day ? "chosen" : ""}
+                                key={i}
+                                style={{
+                                  gridColumn:
+                                    i === 0
+                                      ? ((dateOf(date).getDay() + 6) % 7) + 1
+                                      : undefined,
+                                }}
+                                disabled={!items.some((x) => x.day === date)}
+                                onClick={() => D(day === date ? "" : date)}
+                              >
+                                {i + 1}
+                              </button>
+                            );
+                          },
+                        )}
+                      </div>
+                    )}
+                  </>
+                )}
+                {!list.length && <p>No sessions in this selection.</p>}
+                {list.map((c) => (
+                  <details className="lessonLog" key={c.id}>
+                    <summary>
+                      <b>
+                        {find(batches, c.batch_id)} · {dayName(c.day)}
+                      </b>
+                      <small>{label(c)}</small>
+                      {finished(c) && (
+                        <span>
+                          {c.present} present · {pct(c)}
+                        </span>
+                      )}
+                    </summary>
+                    <p>Conducted by {find(masters, c.conductor)}</p>
+                    <div className="tools">
+                      <button className="primary" onClick={() => start(c)}>
+                        Open class
+                      </button>
+                      <button onClick={() => start({ ...c, edit: true })}>
+                        Manage class
+                      </button>
+                    </div>
+                    <HistoryDetails c={c} />
+                  </details>
+                ))}
+              </section>
+            </>
+          );
+        }}
+      </PeriodActivity>
     </>
   );
 }

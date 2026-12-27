@@ -1,5 +1,5 @@
 import { Classes, Today, upcoming, sessionsFor, rpc } from "./Classes";
-import { Settings, Personal, Insights } from "./Insights";
+import { Settings } from "./Settings";
 import { Activity, OnDemand, useQuery } from "./OnDemand";
 import { Schedule, Audience, classTime, scheduleLabel } from "./Schedule";
 import { Install } from "./Install";
@@ -60,6 +60,7 @@ import {
 import "@fontsource-variable/inter";
 import "./style.css";
 import "./motion.css";
+import "./activity.css";
 import { scope, iso, offset, today, days, roles, belts, rate } from "./data";
 const admin = [
     "Dashboard",
@@ -71,35 +72,44 @@ const admin = [
     "Analytics",
     "Credentials",
   ],
-  teacher = ["Dashboard", "Attendance", "Students", "Messages", "Notices"],
+  teacher = [
+    "Dashboard",
+    "Attendance",
+    "History",
+    "Students",
+    "Messages",
+    "Notices",
+  ],
   pupil = [
     "Dashboard",
+    "My Training",
     "Class & Attendance",
+    "Analytics",
     "Notices",
     "Message Master",
-    "Analytics",
   ];
-const icons = Object.fromEntries(
-  [...admin, ...teacher.slice(1), pupil[1], pupil[3]].map((n, i) => [
-    n,
-    [
-      LayoutDashboard,
-      Building2,
-      UserCheck,
-      CalendarDays,
-      GraduationCap,
-      Megaphone,
-      ChartNoAxesCombined,
-      KeyRound,
-      ClipboardCheck,
-      GraduationCap,
-      Mail,
-      Megaphone,
-      CalendarDays,
-      Mail,
-    ][i],
-  ]),
-);
+const icons = {
+  Dashboard: LayoutDashboard,
+  Branches: Building2,
+  Masters: UserCheck,
+  Batches: CalendarDays,
+  Students: GraduationCap,
+  Announcements: Megaphone,
+  Analytics: ChartNoAxesCombined,
+  Credentials: KeyRound,
+  Attendance: ClipboardCheck,
+  History: Clock,
+  Messages: Mail,
+  Notices: Megaphone,
+  "Class & Attendance": CalendarDays,
+  "Message Master": Mail,
+  "My Training": BookOpen,
+};
+const chartPage = (name) =>
+  React.lazy(() => import("./Insights").then((m) => ({ default: m[name] })));
+const Personal = chartPage("Personal"),
+  Insights = chartPage("Insights"),
+  ClassHistory = chartPage("ClassHistory");
 const by = (a, id) => a.find((x) => x.id === id),
   name = (a, id) => by(a, id)?.name || "—",
   initials = (s) =>
@@ -136,69 +146,6 @@ function Logo() {
       <img alt="Dojo emblem" width="39" src="/emblem.svg" />
       Dojo<span>Track</span>
     </div>
-  );
-}
-function Art() {
-  return (
-    <svg viewBox="0 0 240 168" className="art" aria-hidden="true">
-      <defs>
-        <filter id="rock">
-          <feTurbulence
-            baseFrequency=".055 .19"
-            numOctaves="4"
-            result="noise"
-          />
-          <feDisplacementMap in="SourceGraphic" in2="noise" scale="9" />
-        </filter>
-        <linearGradient id="fade" x2="0" y2="1">
-          <stop stopColor="#fff" stopOpacity="0" />
-          <stop offset="1" stopColor="#fff" />
-        </linearGradient>
-      </defs>
-      <circle cx="155" cy="60" r="31" fill="#df3945" />
-      <g filter="url(#rock)">
-        <path
-          fill="#e6e7e9"
-          d="M0 90L60 67 84 73 155 46 196 73 240 53V170H0Z"
-        />
-        <path
-          fill="#b3b6bd"
-          d="M0 68L57 85 91 59 137 91 185 80 240 60V170H0Z"
-        />
-        <path fill="#727782" d="M0 63L55 86 106 111 165 98 240 74V170H0Z" />
-        <path fill="#343942" d="M0 94L68 111 112 135 202 99 240 99V170H0Z" />
-      </g>
-      <g fill="#282d34" transform="translate(53 37)">
-        <path d="M0 0Q29 7 58 0L54 7H4ZM6 9H52V13H6ZM1 19H57V23H1ZM11 10H17L14 82H7ZM41 10H47L51 87H44ZM27 12H31V22H27Z" />
-      </g>
-      {Array.from({ length: 50 }, (_, i) => (
-        <path
-          key={i}
-          fill="#30353d"
-          d="M0 0l-3 10h2l-4 6h3l-5 7H7l-5-7h3l-4-6h2Z"
-          transform={
-            "translate(" +
-            i * 5 +
-            " " +
-            (72 + Math.sin(i * 47) * 10 + Math.min(i, 50 - i) * 2.2) +
-            ") scale(" +
-            (1 + Math.cos(i) * 0.6) +
-            ")"
-          }
-        />
-      ))}
-      <path
-        d="M0 90L120 141 240 90V170H0Z"
-        fill="#30353d"
-        filter="url(#rock)"
-      />
-      <rect y="103" width="240" height="65" fill="url(#fade)" />
-      <path
-        fill="none"
-        stroke="#333"
-        d="M97 37q4 0 6 3 3-5 8-5m-2-7q3 0 5 2 2-4 6-4m-33 0q3 0 4 2 1-3 5-3"
-      />
-    </svg>
   );
 }
 function Trend({ groups, rows, recent = false }) {
@@ -695,7 +642,7 @@ function ProfilePanel({ user, db, save, open }) {
         )}
       </dl>
       <div className="profileLinks">
-        {batch && (
+        {batch && user.role === 2 && (
           <button onClick={() => open("My training")}>
             <BookOpen />
             My training
@@ -721,7 +668,28 @@ function App({ id, db, exit, reload, commit }) {
     [toast, T] = useState(""),
     [rev, R] = useState(0),
     [menu, S] = useState("");
+  const dirty = React.useRef(false),
+    pull = React.useRef(null);
+  const [pullDown, pulled] = useState(false);
+  React.useEffect(() => {
+    function warn(e) {
+      if (dirty.current) {
+        e.preventDefault();
+        e.returnValue = "";
+      }
+    }
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, []);
   function go(p) {
+    if (
+      page !== p &&
+      dirty.current &&
+      !confirm("Discard unsaved attendance changes?")
+    )
+      return;
+    if (page !== p) dirty.current = false;
+    fail("");
     pageTo(p);
     M("");
     S("");
@@ -1064,9 +1032,11 @@ function App({ id, db, exit, reload, commit }) {
           ]}
         />
         {schedule()}
-        <section>
-          <History x={u} db={db} />
-        </section>
+        <button onClick={() => go("My Training")}>
+          <BookOpen />
+          My Training
+          <ChevronRight />
+        </button>
         <h2>Latest notices</h2>
         {posts()}
       </>
@@ -1147,7 +1117,9 @@ function App({ id, db, exit, reload, commit }) {
           <p>{x.body}</p>
           {(!r ||
             (r === 1 && x.created_by === id) ||
-            (r === 2 && x.created_by === id)) && (
+            (r === 2 &&
+              x.created_by === id &&
+              !(x.scope === "Batch" && x.audience === "students"))) && (
             <button className="link" onClick={() => edit("Announcement", x)}>
               Edit notice
             </button>
@@ -1212,6 +1184,43 @@ function App({ id, db, exit, reload, commit }) {
     switch (page) {
       case "Dashboard":
         return dashboard();
+      case "My Training":
+        return (
+          <>
+            <section>
+              <h2>Current rank</h2>
+              <Grade value={u.grade} fallback={u.belt} />
+              <p>
+                Joined {u.joined} {u.graded && " · Last grading " + u.graded}
+              </p>
+              <p>
+                {
+                  attendance.filter(
+                    (x) =>
+                      x.status === "Present" &&
+                      (u.graded ? x.date > u.graded : x.date >= u.joined),
+                  ).length
+                }{" "}
+                classes since {u.graded ? "grading" : "joining"}
+              </p>
+            </section>
+            {schedule()}
+            <section>
+              <History x={u} db={db} />
+            </section>
+          </>
+        );
+      case "History":
+        return (
+          <ClassHistory
+            {...{ batches, masters }}
+            revision={db.revision}
+            start={(c) => {
+              go("Attendance");
+              S(c);
+            }}
+          />
+        );
       case "Analytics":
         return r === 3 ? (
           <Personal {...{ u, db, attendance }} />
@@ -1227,7 +1236,10 @@ function App({ id, db, exit, reload, commit }) {
       case "Attendance":
         return (
           <Classes
-            {...{ batches, students, save, masters, Mat }}
+            {...{ batches, students, save, Mat, dirty, problem }}
+            userId={id}
+            busy={saving}
+            resetError={() => fail("")}
             initial={menu}
             revision={db.revision}
           />
@@ -1410,7 +1422,7 @@ function App({ id, db, exit, reload, commit }) {
           ))}
         </nav>
         <div className="grow" />
-        <Art />
+
         <button
           className="switch"
           title="Sign out"
@@ -1449,9 +1461,43 @@ function App({ id, db, exit, reload, commit }) {
             <Bell size={21} />
             {notices.length > 0 && <em />}
           </button>
+          {r >= 2 && (
+            <button
+              className="bare relative"
+              title={isMaster ? "Messages" : "Message Master"}
+              onClick={() => go(isMaster ? "Messages" : "Message Master")}
+            >
+              <Mail />
+              {isMaster && unread > 0 && <em />}
+            </button>
+          )}
           {profile}
         </header>
-        <article key={id + page}>
+        <article
+          key={id + page}
+          onTouchStart={(e) => {
+            pull.current =
+              window.scrollY === 0 && !dirty.current && e.touches.length === 1
+                ? e.touches[0]
+                : null;
+          }}
+          onTouchEnd={(e) => {
+            const t = pull.current,
+              end = e.changedTouches[0];
+            pull.current = null;
+            if (
+              t &&
+              end.clientY - t.clientY > 105 &&
+              Math.abs(end.clientX - t.clientX) < 45 &&
+              !dirty.current &&
+              !pullDown &&
+              !saving
+            ) {
+              pulled(true);
+              reload().finally(() => pulled(false));
+            }
+          }}
+        >
           <div className="between heading">
             <div>
               <h1>{page}</h1>
@@ -1477,18 +1523,37 @@ function App({ id, db, exit, reload, commit }) {
                   <b>Promoted to {grades[u.grade - 1]?.name}</b>
                   <p>{u.graded}</p>
                 </div>
-                <button onClick={() => M("My training")}>Belt history</button>
+                <button
+                  onClick={() =>
+                    r === 3 ? go("My Training") : M("My training")
+                  }
+                >
+                  Belt history
+                </button>
               </section>
             )}
-          {content()}
+          {pullDown && <p role="status">Refreshing…</p>}
+          <React.Suspense
+            fallback={
+              <section className="skeleton">
+                <i style={{ height: 250 }} />
+              </section>
+            }
+          >
+            {content()}
+          </React.Suspense>
         </article>
       </main>
       <footer>
         {nav.slice(0, nav.length > 5 ? 4 : 5).map(navButton)}
         {nav.length > 5 && (
-          <button onClick={() => M("More")}>
+          <button
+            title="More"
+            className={nav.indexOf(page) >= 4 ? "chosen" : ""}
+            onClick={() => M("More")}
+          >
             <Menu />
-            More
+            More{isMaster && unread > 0 && <b>{unread}</b>}
           </button>
         )}
       </footer>
@@ -2200,7 +2265,18 @@ function Editor({
     </>
   );
 }
-function Mat({ batch, date, students, attendance, save, c, done }) {
+function Mat({
+  batch,
+  date,
+  students,
+  attendance,
+  save,
+  c,
+  done,
+  dirty,
+  busy,
+}) {
+  const [query, Q] = useState("");
   const [draft, F] = useState({});
   const register = new Map(attendance.map((a) => [a.student, a]));
   let roster = students.filter((x) => x.batch === batch),
@@ -2213,10 +2289,38 @@ function Mat({ batch, date, students, attendance, save, c, done }) {
     changes = roster.filter(
       (s) => draft[s.id] && draft[s.id].prior !== draft[s.id].status,
     );
+  React.useEffect(() => {
+    dirty.current = !!changes.length;
+    return () => {
+      dirty.current = false;
+    };
+  }, [changes.length]);
+  const marked = roster.filter((s) => get(s).status).length;
+  const filtered = roster.filter((s) =>
+    s.name.toLowerCase().includes(query.toLowerCase()),
+  );
   return (
-    <section>
-      <div className="between">
-        <h2>Attendance</h2>
+    <section className="roll">
+      <div className="counters">
+        {states.map((status) => (
+          <span key={status} className={status}>
+            <strong>
+              {roster.filter((s) => get(s).status === status).length}
+            </strong>
+            {status}
+          </span>
+        ))}
+      </div>
+      <div className="markSearch">
+        <label>
+          <Search />
+          <input
+            type="search"
+            placeholder="Search students"
+            value={query}
+            onChange={(e) => Q(e.target.value)}
+          />
+        </label>
         <button
           onClick={() =>
             F(Object.fromEntries(roster.map((s) => [s.id, mark(s, "Present")])))
@@ -2230,8 +2334,12 @@ function Mat({ batch, date, students, attendance, save, c, done }) {
         <>
           {" "}
           {!roster.length && <p>No students assigned.</p>}
-          {roster.map((s) => (
-            <div className="mat" key={s.id}>
+          {!filtered.length && !!roster.length && <p>No matching students.</p>}
+          {filtered.map((s) => (
+            <div
+              className={changes.includes(s) ? "mat changed" : "mat"}
+              key={s.id}
+            >
               <Avatar x={s} />
               <b>
                 {s.name}
@@ -2242,6 +2350,8 @@ function Mat({ batch, date, students, attendance, save, c, done }) {
                 {states.map((status) => (
                   <button
                     key={status}
+                    aria-pressed={get(s).status === status}
+                    disabled={busy}
                     className={get(s).status === status ? status : ""}
                     onClick={() => F({ ...draft, [s.id]: mark(s, status) })}
                   >
@@ -2252,8 +2362,9 @@ function Mat({ batch, date, students, attendance, save, c, done }) {
             </div>
           ))}
           <button
-            className="primary mt-4"
+            className="primary saveRoll"
             disabled={
+              busy ||
               !date ||
               date > today ||
               !changes.length ||
@@ -2278,7 +2389,7 @@ function Mat({ batch, date, students, attendance, save, c, done }) {
               });
             }}
           >
-            Save Attendance
+            {busy ? "Saving…" : "Save Attendance"} · {marked}/{roster.length}
           </button>
         </>
       }

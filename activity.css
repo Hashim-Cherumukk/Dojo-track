@@ -1,0 +1,661 @@
+:root {
+  --panel: #fff;
+  --mist: #f4f6f9;
+  --ink: #171e2b;
+  --good: #087850;
+  --bad: #bd1d36;
+}
+:root[data-theme="dark"] {
+  --panel: #161c26;
+  --mist: #202a39;
+  --ink: #f1f5f9;
+  --good: #62d8ac;
+  --bad: #ff92a2;
+}
+html:has(.app) {
+  overscroll-behavior-y: contain;
+}
+body:has(dialog[open]) {
+  overflow: hidden;
+}
+article > * {
+  min-width: 0;
+}
+article:has(.linePanel) .split {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.filters,
+.stack,
+.rollHead {
+  display: grid;
+  gap: 14px;
+  min-width: 0;
+}
+.filters .fields {
+  margin: 0;
+}
+.periods,
+.batchStrip,
+.chartActions,
+.metric,
+.legend,
+.perf,
+.breakdown,
+.sessionSelect,
+.daySwitch,
+.markSearch,
+.counters {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.periods,
+.batchStrip {
+  overflow: auto;
+  padding: 4px;
+  background: var(--mist);
+  border-radius: 12px;
+  gap: 2px;
+}
+.periods button,
+.batchStrip button,
+.legend button {
+  background: transparent;
+  border: none;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+.periods button {
+  padding: 9px 15px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.periods button[aria-pressed="true"],
+.batchStrip button[aria-pressed="true"] {
+  color: var(--red);
+  background: var(--panel);
+  box-shadow: 0 2px 6px #19213616;
+}
+.chartActions button,
+.daySwitch button,
+.classSheet .between button {
+  padding: 8px;
+}
+.linePanel h2,
+.rollHead h2,
+.classSheet h2 {
+  margin: 0;
+}
+.metric {
+  flex-wrap: wrap;
+  gap: 5px 12px;
+  margin-bottom: 10px;
+}
+.metric strong {
+  font-size: clamp(26px, 5vw, 36px);
+  letter-spacing: -1.4px;
+}
+.metric small,
+.perf small,
+.lessonLog small,
+.axis,
+.tick small,
+.heat small,
+.attendanceRing small,
+.breakdown small {
+  color: var(--muted);
+  font-size: 12px;
+}
+.loss,
+.gain {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+  font-weight: 650;
+  color: var(--good);
+}
+.loss,
+.dangerBtn {
+  color: var(--bad);
+}
+.gain svg,
+.loss svg {
+  width: 16px;
+}
+.legend {
+  overflow: auto;
+  margin: 8px 0;
+}
+.legend button {
+  padding: 8px 6px;
+  font-size: 12px;
+  gap: 6px;
+}
+.legend button[aria-pressed="false"] {
+  text-decoration: line-through;
+  color: var(--muted);
+}
+.legend i,
+.breakdown i {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+}
+.linePlot {
+  position: relative;
+  height: clamp(175px, 26vw, 285px);
+  margin: 18px 3px 7px 42px;
+  cursor: crosshair;
+  touch-action: pan-y;
+  user-select: none;
+}
+.linePlot svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+.linePlot > * {
+  pointer-events: none;
+}
+.tick {
+  position: absolute;
+  width: 100%;
+  border-top: 1px dashed var(--line);
+}
+.tick small {
+  position: absolute;
+  right: calc(100% + 6px);
+  transform: translateY(-50%);
+  font-size: 10px;
+}
+.axis {
+  display: flex;
+  justify-content: space-between;
+  margin-left: 40px;
+  font-size: 11px;
+}
+.pin {
+  position: absolute;
+  border-radius: 100%;
+  width: 10px;
+  height: 10px;
+  border: 2px solid var(--panel);
+  transform: translate(-50%, -50%);
+  box-shadow: 0 0 0 3px #d930481c;
+}
+.guide {
+  position: absolute;
+  height: 100%;
+  border-left: 1px dashed var(--muted);
+}
+.readout {
+  position: absolute;
+  top: 0;
+  background: #111928;
+  color: #fff;
+  box-shadow: 0 6px 16px #0002;
+  border-radius: 10px;
+  padding: 10px 13px;
+  font-size: 12px;
+  line-height: 1.7;
+  max-width: 85%;
+}
+.noChart {
+  text-align: center;
+  padding: 46px 5px;
+}
+.stack {
+  align-content: start;
+}
+.breakdown {
+  justify-content: space-evenly;
+  gap: 20px;
+  flex-wrap: wrap;
+  margin-bottom: 12px;
+}
+.breakdown > div:last-child {
+  display: grid;
+  gap: 15px;
+  flex: 1;
+  min-width: min(100%, 180px);
+}
+.breakdown > div > div:not(.attendanceRing div) {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+}
+.breakdown b {
+  margin-left: auto;
+}
+.breakdown small {
+  width: 38px;
+  text-align: right;
+}
+.attendanceRing {
+  width: 155px;
+  height: 155px;
+  position: relative;
+  margin: 8px auto;
+}
+.attendanceRing svg {
+  width: 100%;
+  height: 100%;
+  cursor: pointer;
+}
+.attendanceRing > div {
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  position: absolute;
+  inset: 18%;
+  text-align: center;
+  pointer-events: none;
+}
+.attendanceRing strong {
+  font-size: 23px;
+}
+.perf {
+  padding: 14px 0;
+  border-bottom: 1px solid var(--line);
+  font-size: 13px;
+}
+.perf div {
+  margin-right: auto;
+}
+.perf small,
+.lessonLog small {
+  display: block;
+  margin-top: 4px;
+}
+.weeks {
+  display: grid;
+  grid-template-rows: repeat(7, 15px);
+  grid-auto-columns: 15px;
+  grid-auto-flow: column;
+  gap: 4px;
+  overflow: auto;
+  padding: 6px 0 12px;
+}
+.weeks button {
+  border-radius: 4px;
+  background: var(--line);
+  padding: 0;
+  border: none;
+}
+.weeks button:focus-visible,
+.weeks button:hover {
+  outline: 2px solid var(--ink);
+  outline-offset: -2px;
+}
+.historyNumbers {
+  grid-template-columns: repeat(3, 1fr);
+  margin: 0;
+}
+.lessonLog {
+  border-bottom: 1px solid var(--line);
+}
+.lessonLog summary {
+  line-height: 1.8;
+}
+.lessonLog summary span {
+  color: var(--good);
+}
+.classSheet,
+.enlarged {
+  border-radius: 18px;
+  margin: auto;
+  padding: 24px;
+  max-width: 94vw;
+  width: 460px;
+  max-height: 92dvh;
+  color: var(--ink);
+  background: var(--panel);
+  border: 1px solid var(--line);
+  overscroll-behavior: contain;
+}
+dialog::backdrop {
+  background: #060e1f80;
+  backdrop-filter: blur(3px);
+}
+.enlarged {
+  width: 96vw;
+  max-width: 96vw;
+  max-height: 96dvh;
+}
+.enlarged .linePlot {
+  height: 60dvh;
+}
+.classSheet input:not([type="checkbox"]),
+.classSheet select,
+.rollHead input:not([type="date"]),
+.markSearch input {
+  width: 100%;
+}
+.classSheet .fields {
+  margin: 0;
+}
+.classSheet form,
+.classSheet .fields label {
+  min-width: 0;
+}
+.classSheet form {
+  border-bottom: 0;
+  padding: 0;
+}
+.daySwitch {
+  justify-content: space-between;
+}
+.daySwitch input {
+  font-weight: 650;
+  flex: 1;
+  text-align: center;
+}
+.batchStrip button {
+  flex-grow: 1;
+}
+.sessionSelect select {
+  flex: 1;
+}
+.rollHead .tools {
+  margin: 0;
+  flex-wrap: nowrap;
+}
+.rollHead > .between {
+  flex-wrap: wrap;
+  gap: 12px;
+}
+.counters {
+  justify-content: space-between;
+  margin-bottom: 14px;
+}
+.counters span {
+  padding: 9px;
+  border-radius: 10px;
+  text-align: center;
+  flex: 1;
+  font-weight: 550;
+  font-size: 12px;
+}
+.counters strong {
+  font-size: 18px;
+  margin-right: 6px;
+}
+.markSearch {
+  margin-bottom: 6px;
+}
+.markSearch label {
+  flex: 1;
+  position: relative;
+  min-width: 0;
+}
+.markSearch svg {
+  width: 17px;
+}
+.markSearch label svg {
+  position: absolute;
+  left: 10px;
+  top: 9px;
+  color: var(--muted);
+}
+.markSearch input {
+  padding-left: 34px;
+}
+.roll .mat.changed {
+  box-shadow: inset 3px 0 var(--red);
+  padding-left: 9px;
+}
+.roll .saveRoll {
+  position: sticky;
+  bottom: 16px;
+  width: 100%;
+  height: 48px;
+  border-radius: 12px;
+  z-index: 3;
+  margin-top: 16px;
+  box-shadow: 0 3px 18px #27021125;
+}
+.roll .saveRoll:disabled {
+  background: #576171;
+  opacity: 1;
+  color: #fff;
+}
+.profileLinks form label {
+  padding: 0;
+}
+.profileLinks form .passwordAction {
+  background: #c51e38;
+  color: white;
+  justify-content: center;
+  min-height: 44px;
+  border-radius: 12px;
+}
+[data-theme="dark"] :is(.profileLinks .passwordAction, .primary) {
+  color: white;
+}
+[data-theme="dark"]
+  :is(
+    .cropper,
+    .pill:not(.Present, .Absent, .Excused),
+    .picker .pickerToggle,
+    .chosenPeople button
+  ) {
+  background: var(--mist);
+  color: var(--ink);
+}
+[data-theme="dark"] :is(.dangerBtn, .loss) {
+  color: var(--bad);
+}
+[data-theme="dark"] .gain {
+  color: var(--good);
+}
+[data-theme="dark"] .pill:is(.Present, .Absent, .Excused),
+[data-theme="dark"] .mat button[aria-pressed="true"] {
+  color: #141b26;
+}
+[data-theme="dark"]
+  :is(.periods, .batchStrip, .legend)
+  button:not([aria-pressed="true"]) {
+  background: transparent;
+  color: var(--muted);
+}
+[data-theme="dark"] .weeks button {
+  background: var(--line);
+}
+@media (hover: hover) and (pointer: fine) {
+  :root[data-theme="dark"]
+    :is(
+      button:enabled:not(
+          .primary,
+          .chosen,
+          .Present,
+          .Absent,
+          .Excused,
+          .profileExit,
+          .link,
+          [aria-pressed="true"]
+        ),
+      tr:has(td),
+      .row,
+      .matches label
+    ):hover {
+    background-color: #29364a;
+    color: #f5f7fc;
+  }
+  :root[data-theme="dark"] button.primary:enabled:hover {
+    background: #a5112a;
+    color: white;
+  }
+  [data-theme="dark"] .mat button[aria-pressed="true"]:hover {
+    outline: 2px solid currentColor;
+    outline-offset: -3px;
+  }
+}
+@media (max-width: 1000px) {
+  article:has(.linePanel) .split {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@media (max-width: 800px) {
+  .roll .saveRoll {
+    bottom: calc(82px + env(safe-area-inset-bottom));
+  }
+  .classSheet {
+    width: 100%;
+    max-width: 100%;
+    margin: auto 0 0;
+    border-radius: 22px 22px 0 0;
+    padding: 20px 18px calc(24px + env(safe-area-inset-bottom));
+  }
+}
+@media (max-width: 540px) {
+  .filters button span {
+    display: none;
+  }
+  .filters .between {
+    gap: 6px;
+  }
+  .periods {
+    flex: 1;
+  }
+  .periods button {
+    padding: 10px 4px;
+    flex: 1;
+    font-size: 11px;
+  }
+  .filters .between > button {
+    padding: 10px;
+  }
+  .markSearch button {
+    padding: 11px 8px;
+    font-size: 12px;
+    gap: 4px;
+  }
+  .markSearch button svg {
+    display: none;
+  }
+  .rollHead > .between > div:first-child {
+    width: 100%;
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .rollHead .tools,
+  .rollHead .tools button {
+    flex: 1;
+  }
+  .rollHead .tools {
+    width: 100%;
+    flex-basis: 100%;
+  }
+  .rollHead .tools button {
+    padding: 0 6px;
+    white-space: nowrap;
+    min-height: 42px;
+  }
+  .rollHead,
+  .roll {
+    padding: 14px;
+  }
+  .counters strong {
+    display: block;
+    margin: 0;
+  }
+  .counters span {
+    padding: 6px;
+  }
+  .historyNumbers > * {
+    padding: 9px;
+  }
+  .historyNumbers small {
+    font-size: 11px;
+  }
+  .axis {
+    font-size: 10px;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .linePlot svg {
+    animation: reveal 0.45s ease;
+  }
+  .attendanceRing circle {
+    transition: stroke-width 0.15s;
+  }
+  .classSheet {
+    animation: sheet 0.2s ease-out;
+  }
+}
+@media print {
+  body:has(.linePanel)
+    :is(aside, header, footer, .filters, .chartActions, .tools) {
+    display: none;
+  }
+  body:has(.linePanel) main {
+    margin: 0;
+  }
+  .linePanel,
+  section {
+    break-inside: avoid;
+    print-color-adjust: exact;
+  }
+}
+.dashboardInstall + main header button[title="Message Master"],
+.dashboardInstall + main header button[title="Messages"] {
+  display: none;
+}
+.app:has(.rollHead) > .toast {
+  top: 12px;
+  bottom: auto;
+  max-width: 92vw;
+  width: max-content;
+}
+.app:has(.rollHead) > div.toast {
+  pointer-events: none;
+}
+[data-theme="dark"] .weekdayChoices label:has(:checked) {
+  background: #46232f;
+  color: #ffb2bd;
+}
+[data-theme="dark"] .installBanner .installAction {
+  background: #b81834;
+  color: #fff;
+}
+[data-theme="dark"] .profileHero button[aria-expanded="true"] {
+  color: #fff;
+}
+@media (max-width: 360px) {
+  header {
+    gap: 4px;
+    padding-inline: 10px;
+  }
+  header .logo {
+    font-size: 17px;
+    gap: 4px;
+  }
+}
+.classSheet .customSchedule {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 40px;
+}
+.classSheet .customSchedule input {
+  flex-shrink: 0;
+}
+:root[data-theme] .roll button.saveRoll:disabled {
+  background: #505d70;
+  color: #fff;
+  box-shadow: none;
+}
+.classLine small,
+.rosterList small,
+.numbers small {
+  display: block;
+  color: var(--muted);
+}

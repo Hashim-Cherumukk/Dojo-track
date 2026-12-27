@@ -87,7 +87,25 @@ try {
       activity_log: [],
       messages: [],
       announcements: [],
-      attendance: [],
+      attendance:
+        role === "student"
+          ? Array.from({ length: 16 }, (_, i) => ({
+              student_id: "s",
+              date: new Date(Date.now() - (15 - i) * 86400000)
+                .toISOString()
+                .slice(0, 10),
+              session_id: "l" + i,
+              branch_id: "b",
+              batch_id: "c",
+              class_sessions: {
+                optional: false,
+                cancelled: false,
+                starts: "10:00",
+              },
+              status:
+                i % 5 === 0 ? "absent" : i % 7 === 0 ? "excused" : "present",
+            }))
+          : [],
     };
     const reads = [];
     let promoted = false,
@@ -148,7 +166,26 @@ try {
           user,
         };
       if (path === "user" && req.method() === "PUT") changed = true;
-      if (path === "edit_class") {
+      if (path === "training_activity")
+        json = {
+          sessions: Array.from({ length: 20 }, (_, i) => ({
+            id: "x" + i,
+            day: new Date(Date.now() - (19 - i) * 86400000)
+              .toISOString()
+              .slice(0, 10),
+            branch_id: "b",
+            batch_id: "c",
+            starts: "10:00",
+            origin: null,
+            completed: true,
+            conductor: "m",
+            present: 5 + (i % 7),
+            absent: 2,
+            excused: i % 3,
+          })),
+          risk: [],
+        };
+      if (path === "schedule_extra") {
         const reqClass = req.postDataJSON();
         tables.class_sessions = [
           {
@@ -295,8 +332,10 @@ try {
       await p.locator(".dashboardInstall").waitFor({ state: "hidden" });
     }
     if (role !== "student") {
-      if (role === "master") await p.click("footer [title=Notices]");
-      else {
+      if (role === "master") {
+        await p.click("footer [title=More]");
+        await p.click("[role=dialog] [title=Notices]");
+      } else {
         await p.setViewportSize({ width: 1300, height: 930 });
         await p.click("aside [title=Announcements]");
         await p.setViewportSize({ width: 390, height: 844 });
@@ -346,6 +385,8 @@ try {
     }
     if (role === "student" || role === "master") {
       if (role === "student") {
+        await p.click('footer [title="My Training"]');
+        await p.getByText(/Sensei One, Sensei Two/).waitFor();
         assert(
           !(await p.locator(".timeline").innerText()).includes("Private actor"),
         );
@@ -379,11 +420,14 @@ try {
     if (role === "student") {
       await p.click("footer [title=Analytics]");
       await p.getByText("Best streak").waitFor();
-      await p.getByText(/Sensei One, Sensei Two/).waitFor();
+      assert.equal(await p.locator(".timeline").count(), 0);
       await p.click("header .profile");
       await p.getByLabel("Appearance").selectOption("Dark");
       await p.getByText("Username & password").click();
       await p.getByLabel("Current password").waitFor();
+      await p
+        .getByRole("button", { name: "Change password", exact: true })
+        .waitFor();
       await p.click("button[title=Close]");
       await p.waitForTimeout(450);
       await p.screenshot({ path: "/tmp/insights.png" });
@@ -394,7 +438,7 @@ try {
             document.documentElement.scrollWidth <= innerWidth,
         ),
       );
-      await p.click('footer [title="Message Master"]');
+      await p.click('header [title="Message Master"]');
       await p.selectOption("[name=recipient]", "m");
       await p.fill("[name=body]", "Class question");
       await p.getByText("Send message", { exact: true }).click();
@@ -403,24 +447,45 @@ try {
     }
     if (role === "master") {
       await p.getByText("Take Attendance").click();
+      await p.click("header .profile");
+      await p.getByLabel("Appearance").selectOption("Dark");
+      await p.click("button[title=Close]");
       assert.equal(await p.locator("[placeholder=Remark]").count(), 0);
       await p.getByText("Mark All Present").click();
+      await p.locator(".mat .Present").first().hover();
+      await p.waitForTimeout(250);
+      assert.equal(
+        await p
+          .locator(".mat .Present")
+          .first()
+          .evaluate((e) => getComputedStyle(e).backgroundColor),
+        "rgb(225, 248, 238)",
+      );
       await p.getByText("Save Attendance").click();
       await p.getByText("Attendance marked").waitFor();
       assert(saved);
-      await p.getByText("Manage batch", { exact: true }).click();
+      await p.getByLabel("Manage batch", { exact: true }).click();
       await p.getByText("Save schedule").waitFor();
       await p.getByText("Back", { exact: true }).click();
       await p.getByText("Quick Class", { exact: true }).click();
       assert(await p.locator("input[name=optional]").isChecked());
       await p.fill("[name=time]", "17:00");
-      await p.getByText("Start class", { exact: true }).click();
+      await p.locator("[name=notify]").check();
+      await p.screenshot({ path: "/tmp/schedule-extra.png" });
+      await p.getByText("Schedule class", { exact: true }).click();
       await p.waitForFunction(
         () => document.querySelector('option[value="extra"]')?.selected,
       );
       await p.locator(".mat").first().waitFor();
       await p.waitForTimeout(500);
       await p.screenshot({ path: "/tmp/quick.png" });
+      await p.click("footer [title=History]");
+      await p.getByText("Class history", { exact: true }).waitFor();
+      await p.getByText("Calendar", { exact: true }).click();
+      await p.locator(".calendar").waitFor();
+      await p.screenshot({ path: "/tmp/class-history.png" });
+      await p.getByLabel("Fullscreen", { exact: true }).first().click();
+      await p.getByLabel("Exit fullscreen").click();
     }
     if (role === "branch_admin" || role === "master") {
       await p.locator("footer button[title=Students]").click();
@@ -514,6 +579,11 @@ try {
       await p.click("aside [title=Analytics]");
       const chart = p.locator(".beltDistribution");
       await chart.waitFor();
+      await p.waitForTimeout(500);
+      await p.screenshot({ path: "/tmp/admin-new.png" });
+      await p.locator(".linePlot").first().hover();
+      await p.locator(".readout").first().waitFor();
+
       assert.equal(await chart.locator(".beltSwatch").count(), 12);
       assert.equal(
         await chart

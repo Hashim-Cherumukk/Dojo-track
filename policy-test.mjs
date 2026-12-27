@@ -428,4 +428,52 @@ await count(
   "belt_history where instructors is not null and cardinality(instructors)=1",
   1,
 );
+await db.exec("reset role");
+await db.exec(readFileSync("supabase/activity.sql", "utf8"));
+await as(3);
+const added = await db.query(
+  `select schedule_extra(${lessonBatch},current_date,'18:09',false,true) id`,
+);
+const extra = "'" + added.rows[0].id + "'";
+const markExtra = () =>
+  db.exec(
+    `select mark_class(${lessonBatch},current_date,${extra},1,'${JSON.stringify([{ student_id: id(8).slice(1, -1), prior: null, status: "present" }])}')`,
+  );
+await markExtra();
+const erase = (version) =>
+  db.exec(`select delete_class(${extra},${version},'DELETE')`);
+const activity = async () =>
+  (
+    await db.query(
+      "select training_activity(current_date,current_date,null,null,null) a",
+    )
+  ).rows[0].a.sessions;
+assert(
+  (await activity()).some((c) => c.id === added.rows[0].id && c.present === 1),
+);
+await as(8);
+await count("announcements where body like '%18:09%'", 1);
+assert.equal((await activity()).length, 0);
+await assert.rejects(erase(2));
+await as(6);
+await count("announcements where body like '%18:09%'", 0);
+await as(4);
+await assert.rejects(erase(2));
+await assert.rejects(
+  db.exec(`select schedule_extra(${id(1)},current_date,'12:00',false,true)`),
+);
+await as(3);
+await assert.rejects(erase(1));
+await db.exec(
+  `select edit_class(${lessonBatch},${extra},null,current_date,'18:10',false,false,2)`,
+);
+await count("announcements where body like '%18:10%'", 1);
+await erase(3);
+await as(8);
+await count("announcements where body like '%18:10%'", 0);
+await count("attendance where session_id=" + extra, 0);
+await count("attendance", 3);
+console.log(
+  "Scoped session analytics, notices, rescheduling and deletion passed",
+);
 await db.close();

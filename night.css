@@ -49,45 +49,6 @@ summary {
 summary::marker {
   color: var(--red);
 }
-.graph {
-  display: flex;
-  overflow: auto;
-  gap: 6px;
-  margin: 18px 0;
-}
-.graph button {
-  flex: 1;
-  min-width: 86px;
-  display: grid;
-  justify-items: center;
-  padding: 6px;
-  border: none;
-  gap: 8px;
-}
-.graph button[aria-pressed="true"] {
-  box-shadow: inset 0 0 0 1px var(--red);
-}
-.graph span {
-  width: 26px;
-  height: 106px;
-  background: var(--line);
-  display: flex;
-  align-items: end;
-  border-radius: 6px;
-  overflow: hidden;
-}
-.graph i {
-  width: 100%;
-  background: linear-gradient(#ed596b, #bd1936);
-  border-radius: 6px;
-}
-.graph small,
-.classLine small,
-.rosterList small,
-.numbers small {
-  display: block;
-  color: var(--muted);
-}
 .classLine {
   width: 100%;
   padding: 14px 0;
@@ -129,7 +90,7 @@ summary::marker {
   --line: #344154;
   --muted: #b0bbcd;
   color: #f0f4fa;
-  background: #10151e;
+  background: #0d1117;
 }
 [data-theme="dark"]
   :is(
@@ -153,7 +114,7 @@ summary::marker {
     .lookupMenu,
     .profileSheet
   ) {
-  background-color: #1c2533;
+  background-color: #161c26;
   color: inherit;
   border-color: var(--line);
 }
@@ -165,7 +126,6 @@ summary::marker {
     .profileHero,
     .numbers > *,
     .login,
-    .profileLinks button:hover,
     .calendar > div,
     th,
     .meter,
@@ -197,8 +157,7 @@ summary::marker {
   background: #bc1e39;
   color: white;
 }
-[data-theme="dark"]
-  :is(.chosen, .profileExit, .link, .text-red-700, button:hover:not(.primary)) {
+[data-theme="dark"] :is(.chosen, .profileExit, .link, .text-red-700) {
   background: #442536 !important;
   color: #ff91a0 !important;
 }
@@ -211,32 +170,9 @@ summary::marker {
 [data-theme="dark"] :is(.skeleton i, .skel, .shimmer) {
   background: #344154;
 }
-[data-theme="dark"] .graph span {
-  background: var(--line);
-}
-[data-theme="dark"] .graph button[aria-pressed="true"] {
-  background: #343141;
-}
-.compactGraph {
-  gap: 3px;
-}
-.compactGraph button {
-  min-width: 0;
-  padding: 6px 0;
-  font-size: 11px;
-}
-.compactGraph small {
-  font-size: 11px;
-}
-.compactGraph span {
-  width: min(24px, 75%);
-}
 [data-theme="dark"] .gridline {
   border-color: var(--line);
 }
 [data-theme="dark"] .rank > span {
   outline: 1px solid #77859b;
-}
-[data-theme="dark"] .graph i {
-  background: linear-gradient(#ff9caa, #d5324b);
 }
