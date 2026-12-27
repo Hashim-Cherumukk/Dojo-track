@@ -1003,15 +1003,17 @@ function App({ id, db, exit, reload, commit }) {
           <div>
             <small>Current rank</small>
             <h2>{rank?.rank || "Unconfirmed"}</h2>
-            {rank?.belt || u.belt} belt
+            {rank ? rank.belt + " belt" : u.belt}
           </div>
-          <div
-            className="tiedBelt"
-            aria-hidden="true"
-            style={{ "--fabric": rank?.paint || "#eee" }}
-          >
-            <div />
-          </div>
+          {rank && (
+            <div
+              className="tiedBelt"
+              aria-hidden="true"
+              style={{ "--fabric": rank?.paint || "#eee" }}
+            >
+              <div />
+            </div>
+          )}
         </div>
         {detail && (
           <div className="rankDates">
@@ -1124,7 +1126,8 @@ function App({ id, db, exit, reload, commit }) {
                   : "No upcoming training"}
               </h2>
               <div>
-                {grades[u.grade - 1]?.name} · {rate(personalMarks)} attendance
+                {grades[u.grade - 1]?.name || "Dan not set"} ·{" "}
+                {rate(personalMarks)} attendance
               </div>
               <button onClick={() => go("My Training")}>
                 My Training <ChevronRight />
@@ -1826,6 +1829,60 @@ function App({ id, db, exit, reload, commit }) {
                   </button>
                 </div>
               </>
+            ) : modal.title === "Master rank" && isAdmin ? (
+              <form
+                onSubmit={async (e) => {
+                  e.preventDefault();
+                  const person = modal.x,
+                    destination = Number(
+                      new FormData(e.currentTarget).get("dan"),
+                    );
+                  if (
+                    await ask(
+                      "Save Master rank?",
+                      person.name +
+                        " · " +
+                        (grades[person.grade - 1]?.name || "Dan not set") +
+                        " → " +
+                        grades[destination - 1].name +
+                        ". This applies to all classes and will be recorded in belt history.",
+                      "Save rank",
+                    )
+                  )
+                    save("Master rank updated", () =>
+                      rpc("set_master_rank", {
+                        person: person.id,
+                        expected: person.grade ?? null,
+                        destination,
+                      }),
+                    );
+                }}
+              >
+                <div className="studentIntro">
+                  <Avatar x={modal.x} />
+                  <div>
+                    <h3>{modal.x.name}</h3>
+                    <Grade value={modal.x.grade} fallback="Dan not set" />
+                  </div>
+                </div>
+                <label>
+                  {modal.x.grade ? "New Dan" : "Current Dan"}
+                  <select name="dan" defaultValue="" required>
+                    <option value="">Choose rank</option>
+                    {grades
+                      .slice(9)
+                      .filter((g) => g.id > (modal.x.grade || 0))
+                      .map((g) => (
+                        <option key={g.id} value={g.id}>
+                          {g.name}
+                        </option>
+                      ))}
+                  </select>
+                </label>
+                <button className="primary" disabled={saving}>
+                  Save rank
+                </button>
+              </form>
             ) : modal.title === "Student profile" ? (
               <OnDemand
                 resource={modal.x.id + "/" + db.revision}
@@ -2051,6 +2108,7 @@ function Directory({
           title={x.name}
           body={[
             x.masters_class && "Masters Class",
+            kind === "Master" && (grades[x.grade - 1]?.name || "Dan not set"),
             cred && roles[x.role],
             x.login,
             x.location,
@@ -2065,6 +2123,16 @@ function Directory({
             .join(" · ")}
           click={() => (student ? open("Student profile", x) : edit(kind, x))}
         >
+          {kind === "Master" && x.grade !== 19 && (
+            <button
+              onClick={(e) => {
+                e.stopPropagation();
+                open("Master rank", x);
+              }}
+            >
+              {x.grade ? "Update Dan" : "Set Dan"}
+            </button>
+          )}
           {kind === "Batch" && (
             <button
               onClick={(e) => {
@@ -2166,12 +2234,7 @@ function Editor({
         if (ids.some((person) => v.masters.includes(person)))
           return E("A Master cannot teach and train in the same class.");
         v.prior = x.participants || [];
-        v.advanced = Object.fromEntries(
-          ids.map((person) => [
-            person,
-            Number(form.get("rank-" + person)) || null,
-          ]),
-        );
+        v.advanced = Object.fromEntries(ids.map((person) => [person, null]));
         const leaving = v.prior.filter((key) => !ids.includes(key));
         if (
           leaving.length &&
@@ -2409,23 +2472,10 @@ function Editor({
                       choices={masters.filter((m) => m.branch === b)}
                       label="Enrolled Masters"
                       renderSelected={(person) =>
-                        person &&
-                        !person.joined && (
-                          <label>
-                            Starting rank · {person.name}
-                            <select
-                              required
-                              name={"rank-" + person.id}
-                              defaultValue=""
-                            >
-                              <option value="">Select current Dan</option>
-                              {grades.slice(9).map((g) => (
-                                <option key={g.id} value={g.id}>
-                                  {g.name}
-                                </option>
-                              ))}
-                            </select>
-                          </label>
+                        person && (
+                          <small>
+                            {grades[person.grade - 1]?.name || "Dan not set"}
+                          </small>
                         )
                       }
                     />

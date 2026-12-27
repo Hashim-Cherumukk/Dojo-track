@@ -555,6 +555,7 @@ await count(
 console.log("500-student promotion, stale retry and rollback passed");
 await db.exec("reset role");
 await db.exec(readFileSync("supabase/masters.sql", "utf8"));
+await db.exec(readFileSync("supabase/master-rank.sql", "utf8"));
 await db.exec(
   `insert into auth.users(id) values(${id(99)});insert into users(id,name,login_id,role,branch_id) values(${id(99)},'Learner','master99','master',${id(1)})`,
 );
@@ -567,6 +568,19 @@ await assert.rejects(enroll(99));
 await as(1);
 await assert.rejects(enroll(3));
 await enroll(99);
+await count("student_profiles where grade is null and user_id=" + id(99), 1);
+const rank = (from, to) =>
+  db.exec("select set_master_rank(" + id(99) + "," + from + "," + to + ")");
+await as(2);
+await assert.rejects(rank(null, 11));
+await as(3);
+await assert.rejects(rank(null, 11));
+await as(1);
+await rank(null, 11);
+await assert.rejects(rank(null, 12));
+await assert.rejects(rank(11, 10));
+await db.exec("select set_master_rank(" + id(3) + ",null,13)");
+await count("student_profiles where grade=13 and user_id=" + id(3), 1);
 const advanced = "(select id from batches where name='Advanced')";
 const markMaster = () =>
   db.exec(
@@ -591,6 +605,11 @@ await db.exec(
 await as(99);
 await count("attendance where student_id=" + id(99), 1);
 await count("student_profiles where grade=12", 1);
+await as(0);
+await rank(12, 15);
+await as(99);
+await count("student_profiles where grade=15", 1);
+await count("belt_history where grade=15 and previous=12", 1);
 await db.exec(
   `reset role; insert into announcements(id,created_by,title,body,scope,target_id) values(${id(98)},${id(3)},'Practice','Hi','batch',${advanced})`,
 );

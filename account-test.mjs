@@ -652,12 +652,22 @@ try {
     }
     if (role === "main_admin") {
       await p.setViewportSize({ width: 1300, height: 930 });
+      await p.click("aside [title=Masters]");
+      await p.getByText("Set Dan", { exact: true }).first().click();
+      await p.selectOption("[name=dan]", "11");
+      await p.getByText("Save rank", { exact: true }).click();
+      await p.locator(".decision").getByText("Cancel").click();
+      await p.click("button[title=Close]");
+      await p.click("aside [title=Dashboard]");
       await p.getByText("Quick Actions").click();
       await p.getByText("Add Batch", { exact: true }).click();
-      await p.getByRole("combobox", { name: "Class type" }).selectOption("masters");
+      await p
+        .getByRole("combobox", { name: "Class type" })
+        .selectOption("masters");
       await p.getByText("Enrolled Masters · 0").click();
       await p.locator(".matches input").first().check();
-      await p.locator("[name^=rank-]").selectOption("11");
+      assert.equal(await p.locator("[name^=rank-]").count(), 0);
+      await p.getByText("Dan not set", { exact: true }).waitFor();
       await p
         .getByRole("combobox", { name: "Class type" })
         .selectOption("students");
