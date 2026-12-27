@@ -61,3 +61,13 @@ One account can have independent sessions on several devices. A browser profile 
 To check the hosted setting, sign in with a staging account in two independent browser profiles. Keep both signed in through a token refresh, then sign out of the first and refresh the second. The local browser test uses mocked Auth responses and checks that only local sign-out is requested.
 
 Master History shows the newest classes first. Each class has Attendance, Edit and Delete actions. Deleting requires typing DELETE and permanently removes only that class and its linked records. Cancel the class instead to preserve the roll. The chart shows a single marker for one day and a dashed guide when inspecting multiple dates. App actions use DojoTrack confirmation dialogs. A browser can still show its own unsaved changes warning on closing or reloading a tab.
+
+## Masters Classes and notice deletion
+
+Apply [masters.sql](supabase/masters.sql) once in the Supabase SQL Editor after activity.sql and promotion.sql, before publishing this frontend. Back up the database first. This migration adds enrollment history, marks existing batches as regular classes, and replaces the grading and attendance routines. Do not rerun older grading scripts after this migration. No Edge Function changes are needed.
+
+- In Batches choose Add Batch → Masters Class, assign instructors and select Enrolled Masters. Only active Masters from that dojo can join. Enter the current Dan for a Master without a previous profile. Existing profiles keep their rank, grade history, original join date and regular training batch.
+- Edit the batch to end enrollment. A Master can train with multiple groups but cannot teach their own class. A class type is permanent. Keep the class for history once it has enrollments.
+- Instructors use Attendance and History for classes they teach. Open a participant in History for their profile, belt history and promotion options. My Training shows only the signed-in Master's records. The belt timeline covers the entire career across classes.
+- The notice menu deletes the whole announcement, including direct recipient copies. The linked class remains scheduled. The sender, the dojo admin for a local notice, or the Main Admin can delete it. A dojo admin cannot delete global announcements.
+- Verify with test accounts in a staging project before release. Check that ending enrollment removes future classes, that past marks remain visible, and that a different dojo cannot access or manage them.

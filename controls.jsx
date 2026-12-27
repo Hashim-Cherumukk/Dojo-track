@@ -8,6 +8,7 @@ export function PeoplePicker({
   label,
   field,
   includeInactive = false,
+  renderSelected,
 }) {
   const [open, expand] = useState(false);
   const root = useRef(null);
@@ -73,6 +74,7 @@ export function PeoplePicker({
               )}
               <X size={13} />
             </button>
+            {renderSelected?.(selectedPeople.get(id))}
           </React.Fragment>
         ))}
       </div>

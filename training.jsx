@@ -464,6 +464,7 @@ export function Promotion({ x, students, batches, u, save }) {
     s.grade &&
     s.grade < (target || 19) &&
     day >= s.joined &&
+    (!s.started || day >= s.started) &&
     (!s.graded || day >= s.graded);
   const excluded = new Set(skip);
   const selected = roster.filter((s) => valid(s) && !excluded.has(s.id));
@@ -662,7 +663,7 @@ export function Bulk({ branches, batches, db, r, save }) {
           <select name="batch" required>
             <option value="">Choose batch</option>
             {batches
-              .filter((b) => b.branch === branch)
+              .filter((b) => b.branch === branch && !b.masters_class)
               .map((b) => (
                 <option key={b.id} value={b.id}>
                   {b.name}

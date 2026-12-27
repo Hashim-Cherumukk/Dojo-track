@@ -47,6 +47,7 @@ try {
         is_active: true,
         created_at: new Date().toISOString(),
       })),
+      master_enrollments: [],
       student_profiles: [
         {
           user_id: "s",
@@ -107,6 +108,28 @@ try {
             }))
           : [],
     };
+    if (role === "master") {
+      tables.master_enrollments.push({
+        id: "e",
+        batch_id: "advanced",
+        user_id: "m",
+        started: "2025-01-01",
+      });
+      tables.student_profiles.push({
+        user_id: "m",
+        grade: 11,
+        current_belt: "Black",
+        join_date: "2025-01-01",
+        batch_id: null,
+      });
+      tables.batches.push({
+        ...tables.batches[0],
+        id: "advanced",
+        name: "Senior kata",
+        co_masters: [],
+        masters_class: true,
+      });
+    }
     const reads = [];
     let promoted = false,
       saved = false,
@@ -411,6 +434,9 @@ try {
           .count(),
         1,
       );
+      await p.locator(".noticeActions summary").first().click();
+      await p.getByText("Delete notice", { exact: true }).first().click();
+      await p.locator(".decision").getByText("Cancel").click();
       await p.click("footer [title=Dashboard]");
     }
     if (role === "student" || role === "master") {
@@ -483,6 +509,18 @@ try {
       assert.equal(userReads(), 1);
     }
     if (role === "master") {
+      await p.locator(".masterNext button").click();
+      await p.selectOption("[aria-label='Training class']", "masters");
+      await p.locator(".weekSlots").waitFor();
+      await p.getByText("Best streak").waitFor();
+      assert(
+        await p
+          .locator("article")
+          .innerText()
+          .then((s) => s.includes("Senior kata")),
+      );
+      await p.screenshot({ path: "/tmp/personal-master.png" });
+      await p.click("footer [title=Dashboard]");
       await p.getByText("Take Attendance").click();
       await p.click("header .profile");
       await p.getByLabel("Appearance").selectOption("Dark");
@@ -616,6 +654,13 @@ try {
       await p.setViewportSize({ width: 1300, height: 930 });
       await p.getByText("Quick Actions").click();
       await p.getByText("Add Batch", { exact: true }).click();
+      await p.getByRole("combobox", { name: "Class type" }).selectOption("masters");
+      await p.getByText("Enrolled Masters · 0").click();
+      await p.locator(".matches input").first().check();
+      await p.locator("[name^=rank-]").selectOption("11");
+      await p
+        .getByRole("combobox", { name: "Class type" })
+        .selectOption("students");
       await p.getByText("Assigned Masters · 0").click();
       await p.fill(".lookup input", "teacher");
       assert.equal(await p.locator(".matches label").count(), 1);

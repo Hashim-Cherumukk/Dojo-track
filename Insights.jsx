@@ -36,8 +36,17 @@ function Loading() {
     </section>
   );
 }
-function PeriodActivity({ period, team, campus, teacher, revision, children }) {
+function PeriodActivity({
+  category,
+  period,
+  team,
+  campus,
+  teacher,
+  revision,
+  children,
+}) {
   const args = {
+    ...(category ? { advanced: category === "masters" } : {}),
     first_day: period.previous || period.from,
     last_day: period.to,
     team: team || null,
@@ -46,7 +55,8 @@ function PeriodActivity({ period, team, campus, teacher, revision, children }) {
   };
   const { pending, data } = useQuery(
     period.valid ? JSON.stringify(args) + revision : null,
-    (signal) => rpc("training_activity", args, signal),
+    (signal) =>
+      rpc(category ? "training_by_type" : "training_activity", args, signal),
   );
   if (!period.valid) return null;
   if (pending) return pending.type === "p" ? <Loading /> : pending;
@@ -113,6 +123,7 @@ export function Personal({ u, attendance, instructor = false }) {
                 ),
               ),
             ],
+            ["Current streak", streak],
             ["Current streak", streak],
             ["Best streak", best],
             ["This month", monthly(0)],
@@ -227,6 +238,7 @@ function Activity({ masters, current }) {
   );
 }
 export function Insights({
+  hasTypes,
   students,
   batches,
   branches,
@@ -235,23 +247,58 @@ export function Insights({
   revision,
 }) {
   const period = usePeriod(),
+    [category, categoryTo] = useState(""),
     [campus, D] = useState(""),
     [team, B] = useState(""),
     [teacher, M] = useState(""),
     [report, R] = useState(false);
   const within = (x) => !campus || x.branch === campus;
-  const groups = batches.filter(within);
-  const filtered = groups.filter((x) => !team || x.id === team);
-  const roster = students.filter(
-    (x) =>
-      within(x) &&
-      (!team || x.batch === team) &&
-      (!teacher ||
-        groups.some((b) => b.id === x.batch && b.masters.includes(teacher))),
+  const groups = batches.filter(
+    (b) =>
+      within(b) &&
+      (!category || !!b.masters_class === (category === "masters")),
   );
+  const filtered = groups.filter((x) => !team || x.id === team);
+  const roster = [
+    ...new Map(
+      students
+        .filter(
+          (x) =>
+            within(x) &&
+            (!category || groups.some((b) => b.id === x.batch)) &&
+            (!team || x.batch === team) &&
+            (!teacher ||
+              groups.some(
+                (b) => b.id === x.batch && b.masters.includes(teacher),
+              )),
+        )
+        .map((x) => [x.id, x]),
+    ).values(),
+  ];
   const dojos = branches.filter((x) => !campus || x.id === campus);
   return (
     <>
+      {hasTypes && (
+        <div className="classTypeSwitch">
+          {[
+            ["", "All classes"],
+            ["regular", "Students"],
+            ["masters", "Masters"],
+          ].map(([key, title]) => (
+            <button
+              key={key}
+              aria-pressed={category === key}
+              onClick={() => {
+                categoryTo(key);
+                B("");
+                R(false);
+              }}
+            >
+              {title}
+            </button>
+          ))}
+        </div>
+      )}
       <Filters period={period}>
         {branches.length > 1 && (
           <Select
@@ -284,7 +331,9 @@ export function Insights({
             .join(" · ")}
         </small>
       )}
-      <PeriodActivity {...{ period, team, campus, teacher, revision }}>
+      <PeriodActivity
+        {...{ category, period, team, campus, teacher, revision }}
+      >
         {({ current, previous, risk }) => {
           const rows = current.filter(finished),
             prior = previous.filter(finished),
@@ -318,7 +367,11 @@ export function Insights({
                 <Activity {...{ masters, current }} />
               </div>
               <section>
-                <h2>At-risk students</h2>
+                <h2>
+                  {category === "masters"
+                    ? "At-risk Masters"
+                    : "At-risk students"}
+                </h2>
                 <p>
                   Three consecutive absences or more across the selected and
                   previous periods.
@@ -359,7 +412,15 @@ export function Insights({
           resource={"reports" + revision}
           load={(signal) => readMarks(undefined, signal)}
         >
-          {(attendance) => <Reports {...{ students, batches, attendance }} />}
+          {(attendance) => (
+            <Reports
+              students={roster}
+              batches={filtered}
+              attendance={attendance.filter((a) =>
+                filtered.some((b) => b.id === a.batch),
+              )}
+            />
+          )}
         </OnDemand>
       )}
     </>
@@ -464,6 +525,7 @@ function ClassEntry({ c, batches, masters, start, remove, busy }) {
 }
 
 export function ClassHistory({
+  open,
   students,
   batches,
   masters,
@@ -661,12 +723,12 @@ export function ClassHistory({
           );
         }}
       </PeriodActivity>
-      <StudentRoster {...{ students, batches, revision }} />
+      <StudentRoster {...{ students, batches, revision, open }} />
     </>
   );
 }
 
-function StudentRoster({ students, batches, revision }) {
+function StudentRoster({ students, batches, revision, open }) {
   const [batch, setBatch] = useState(""),
     [query, search] = useState("");
   const ids = batches.map((b) => b.id);
@@ -680,8 +742,11 @@ function StudentRoster({ students, batches, revision }) {
     .sort((a, b) => a.name.localeCompare(b.name));
   return (
     <section className="studentReview">
-      <h2>Students · {roster.length}</h2>
-      <p>All-time attendance in your assigned batches</p>
+      <h2>
+        {batches.some((b) => b.masters_class) ? "Participants" : "Students"} ·{" "}
+        {roster.length}
+      </h2>
+      <p>All-time attendance by batch</p>
       <div className="rosterFilters">
         <select
           aria-label="Student batch"
@@ -710,13 +775,13 @@ function StudentRoster({ students, batches, revision }) {
           resource={"roster:" + ids.join(",") + ":" + revision}
           load={(signal) => readMarks((q) => q.in("batch_id", ids), signal)}
         >
-          {(marks) => <RosterRows {...{ roster, marks, batches }} />}
+          {(marks) => <RosterRows {...{ roster, marks, batches, open }} />}
         </OnDemand>
       )}
     </section>
   );
 }
-function RosterRows({ roster, marks, batches }) {
+function RosterRows({ roster, marks, batches, open }) {
   const records = React.useMemo(() => {
     const map = new Map();
     for (const row of marks
@@ -728,13 +793,16 @@ function RosterRows({ roster, marks, batches }) {
     return map;
   }, [marks]);
   return roster.map((s) => {
-    const rows = records.get(s.id) || [];
+    const rows = (records.get(s.id) || []).filter(
+      (row) => row.batch === s.batch,
+    );
     let streak = 0;
     for (let i = rows.length - 1; i >= 0 && rows[i].status === "Present"; i--)
       streak++;
     return (
       <StudentRow
-        key={s.id}
+        key={s.id + s.batch}
+        view={() => open("Student profile", s)}
         student={s}
         batch={find(batches, s.batch)}
         rows={rows}
@@ -743,7 +811,7 @@ function RosterRows({ roster, marks, batches }) {
     );
   });
 }
-function StudentRow({ student, batch, rows, streak }) {
+function StudentRow({ view, student, batch, rows, streak }) {
   const [open, toggle] = useState(false);
   return (
     <div className="studentRecord">
@@ -773,6 +841,7 @@ function StudentRow({ student, batch, rows, streak }) {
       </button>
       {open && (
         <div className="recordCharts">
+          <button onClick={view}>View profile and belt history</button>
           <Personal u={student} attendance={rows} instructor />
         </div>
       )}

@@ -72,7 +72,11 @@ export function scope(db, u) {
         !u.role ||
         x.scope === "Global" ||
         x.target === u.branch ||
-        has(x.target),
+        has(x.target) ||
+        x.created_by === u.id ||
+        db.enrollments?.some(
+          (e) => e.user_id === u.id && !e.ended && e.batch_id === x.target,
+        ),
     ),
     activity: db.activity,
     accounts: db.users.filter(

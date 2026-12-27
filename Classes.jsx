@@ -261,7 +261,7 @@ function SessionForm({ c, batches, save, done, close, busy }) {
       {c.quick && (
         <label className="customSchedule">
           <input type="checkbox" name="notify" />
-          Send a notice to this batch’s students
+          Send a notice to this batch
         </label>
       )}
       <button className="primary" disabled={busy}>
@@ -445,7 +445,12 @@ export function Classes({
           <div>
             <h2>{b.name}</h2>
             <p>
-              {size} {size === 1 ? "student" : "students"}
+              {size}{" "}
+              {b?.masters_class
+                ? "Masters"
+                : size === 1
+                  ? "student"
+                  : "students"}
             </p>
           </div>
           <div className="tools">
@@ -641,39 +646,45 @@ function Manage({ b, students, batches, save, close, revision }) {
           </button>
         </div>
       </form>
-      <h3>Manage students</h3>
-      <input
-        placeholder="Search students"
-        value={search}
-        onChange={(e) => S(e.target.value)}
-      />
-      <OnDemand
-        resource={"roster" + revision}
-        load={(signal) => rpc("available_students", {}, signal)}
-      >
-        {(waiting) => (
-          <div className="rosterList">
-            {[...students.filter((x) => x.role === 3), ...waiting]
-              .filter((x) =>
-                x.name.toLowerCase().includes(search.toLowerCase()),
-              )
-              .map((s) => (
-                <div key={s.id} className="between">
-                  <span>
-                    {s.name}
-                    <small>
-                      {batches.find((x) => x.id === s.batch)?.name ||
-                        "Unassigned"}
-                    </small>
-                  </span>
-                  <button onClick={() => move(s, s.batch === b.id)}>
-                    {s.batch === b.id ? "Remove" : "Add"}
-                  </button>
-                </div>
-              ))}
-          </div>
-        )}
-      </OnDemand>
+      {b.masters_class ? (
+        <p>Ask a dojo admin to change Masters Class enrollment.</p>
+      ) : (
+        <>
+          <h3>Manage students</h3>
+          <input
+            placeholder="Search students"
+            value={search}
+            onChange={(e) => S(e.target.value)}
+          />
+          <OnDemand
+            resource={"roster" + revision}
+            load={(signal) => rpc("available_students", {}, signal)}
+          >
+            {(waiting) => (
+              <div className="rosterList">
+                {[...students.filter((x) => x.role === 3), ...waiting]
+                  .filter((x) =>
+                    x.name.toLowerCase().includes(search.toLowerCase()),
+                  )
+                  .map((s) => (
+                    <div key={s.id} className="between">
+                      <span>
+                        {s.name}
+                        <small>
+                          {batches.find((x) => x.id === s.batch)?.name ||
+                            "Unassigned"}
+                        </small>
+                      </span>
+                      <button onClick={() => move(s, s.batch === b.id)}>
+                        {s.batch === b.id ? "Remove" : "Add"}
+                      </button>
+                    </div>
+                  ))}
+              </div>
+            )}
+          </OnDemand>
+        </>
+      )}
     </>
   );
 }

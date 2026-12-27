@@ -174,6 +174,7 @@ export async function readDB(id, signal) {
     history,
     logs,
     sessions,
+    enrollments,
   ] = await Promise.all([
     list("users", undefined, signal),
     list("student_profiles", undefined, signal),
@@ -198,6 +199,11 @@ export async function readDB(id, signal) {
       (q) => q.or("day.gte." + iso() + ",origin.gte." + iso()),
       signal,
     ),
+    list("master_enrollments", undefined, signal).catch((error) => {
+      // During rollout, only a missing table can fall back to the old schema.
+      if (["PGRST205", "42P01"].includes(error.code)) return null;
+      throw error;
+    }),
   ]);
   const profileMap = new Map(profiles.map((p) => [p.user_id, p]));
   const users = us.map((x) => {
@@ -230,7 +236,16 @@ export async function readDB(id, signal) {
       "This account is inactive or incomplete. Contact your administrator.",
     );
   const branches = bs.map(branchRow);
-  const batches = cs.map(batchRow);
+  const activeMembers = new Map();
+  for (const e of enrollments || []) {
+    if (e.ended) continue;
+    if (!activeMembers.has(e.batch_id)) activeMembers.set(e.batch_id, []);
+    activeMembers.get(e.batch_id).push(e.user_id);
+  }
+  const batches = cs.map(batchRow).map((b) => ({
+    ...b,
+    participants: activeMembers.get(b.id) || [],
+  }));
   const recent = (a, b) => b.created_at.localeCompare(a.created_at);
   const notices = noticeRows(posts.sort(recent));
   const messages = inbox.sort(recent).map(messageRow);
@@ -253,6 +268,7 @@ export async function readDB(id, signal) {
   ].sort((a, b) => b.at - a.at);
   return {
     branches,
+    enrollments,
     batches,
     users,
     attendance,
@@ -337,6 +353,22 @@ export function record(kind, id, v, actor) {
     }
     return saveRow(table.insert(notice).select(), "notices");
   }
+  if (kind === "Batch" && v.advanced)
+    return client
+      .rpc("save_masters_class", {
+        target: id || null,
+        campus: v.branch,
+        class_name: v.name,
+        instructors: v.masters,
+        weekdays: v.days,
+        common_time: v.time,
+        times: v.day_times || null,
+        members: v.advanced,
+        prior: v.prior,
+      })
+      .then(({ error }) => {
+        if (error) throw Error(error.message);
+      });
   if (kind === "Batch" || (kind === "Branch" && id)) {
     if (kind === "Batch" && Object.keys(v.moves || {}).length) {
       return client

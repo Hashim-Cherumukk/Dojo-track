@@ -1217,3 +1217,58 @@ dialog::backdrop {
 [data-theme="dark"] .profileSheet button.bare[title="Close"]:hover {
   background: #465875;
 }
+.masterNext {
+  display: grid;
+  gap: 12px;
+  background: linear-gradient(120deg, #182234, #283650);
+  color: white;
+  isolation: isolate;
+  position: relative;
+  overflow: hidden;
+}
+.masterNext button {
+  justify-self: start;
+}
+.trainingFilter {
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.trainingFilter select {
+  max-width: 100%;
+}
+.noticeActions {
+  margin-top: 12px;
+  text-align: right;
+}
+.noticeActions summary {
+  display: inline-flex;
+  cursor: pointer;
+  padding: 8px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  letter-spacing: 2px;
+}
+.noticeActions button {
+  margin: 6px;
+}
+.noticeActions .danger {
+  color: var(--red);
+}
+.classTypeSwitch {
+  display: flex;
+  gap: 4px;
+  padding: 4px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+.classTypeSwitch button {
+  flex: 1;
+  padding: 8px 4px;
+  background: transparent;
+  border: 0;
+  color: inherit;
+}
+.classTypeSwitch button[aria-pressed="true"] {
+  color: white;
+  background: #b91b34;
+}

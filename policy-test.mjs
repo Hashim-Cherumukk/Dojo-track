@@ -553,4 +553,69 @@ await count(
   500,
 );
 console.log("500-student promotion, stale retry and rollback passed");
+await db.exec("reset role");
+await db.exec(readFileSync("supabase/masters.sql", "utf8"));
+await db.exec(
+  `insert into auth.users(id) values(${id(99)});insert into users(id,name,login_id,role,branch_id) values(${id(99)},'Learner','master99','master',${id(1)})`,
+);
+const enroll = (person) =>
+  db.exec(
+    `select save_masters_class(null,${id(1)},'Advanced',array[${id(3)}::uuid],'{Mon}','08:00',null,jsonb_build_object(${id(person)}::text,11),'{}')`,
+  );
+await as(2);
+await assert.rejects(enroll(99));
+await as(1);
+await assert.rejects(enroll(3));
+await enroll(99);
+const advanced = "(select id from batches where name='Advanced')";
+const markMaster = () =>
+  db.exec(
+    `select mark_class(${advanced},current_date,null,null,jsonb_build_array(jsonb_build_object('student_id',${id(99)}::text,'status','present')))`,
+  );
+await as(99);
+await count("batches where masters_class", 1);
+await assert.rejects(markMaster());
+await as(3);
+await markMaster();
+assert.equal(
+  (
+    await db.query(
+      "select jsonb_array_length(training_by_type(true,current_date,current_date,null,null,null)->'sessions') as n",
+    )
+  ).rows[0].n,
+  1,
+);
+await db.exec(
+  `select promote_batch(${advanced},current_date,jsonb_build_object(${id(99)}::text,11))`,
+);
+await as(99);
+await count("attendance where student_id=" + id(99), 1);
+await count("student_profiles where grade=12", 1);
+await db.exec(
+  `reset role; insert into announcements(id,created_by,title,body,scope,target_id) values(${id(98)},${id(3)},'Practice','Hi','batch',${advanced})`,
+);
+const removeNotice = () => db.exec("select delete_notice(" + id(98) + ")");
+await as(99);
+await assert.rejects(removeNotice());
+await as(2);
+await assert.rejects(removeNotice());
+await as(1);
+await removeNotice();
+await db.exec(
+  `select save_masters_class(${advanced},${id(1)},'Advanced',array[${id(3)}::uuid],'{Mon}','08:00',null,'{}',array[${id(99)}::uuid])`,
+);
+await as(99);
+await count("master_enrollments where ended is null", 0);
+await count("attendance where student_id=" + id(99), 1);
+await db.exec(`reset role;insert into announcements(id,created_by,title,body,scope,target_id,audience,recipient_id) values
+(${id(95)},${id(1)},'Group','Testing','branch',${id(1)},'person',${id(99)}),
+(${id(96)},${id(1)},'Group','Testing','branch',${id(1)},'person',${id(3)}),
+(${id(97)},${id(0)},'Global','Testing','global',null,'everyone',null)`);
+await as(1);
+await assert.rejects(db.exec("select delete_notice(" + id(97) + ")"));
+await db.exec("select delete_notice(" + id(95) + ")");
+await as(0);
+await count("announcements where title='Group' and body='Testing'", 0);
+await db.exec("select delete_notice(" + id(97) + ")");
+console.log("Masters training and notice permissions passed");
 await db.close();

@@ -647,7 +647,7 @@ function ProfilePanel({ user, db, save, open }) {
         )}
       </dl>
       <div className="profileLinks">
-        {batch && user.role === 2 && (
+        {(user.joined || user.grade) && user.role === 2 && (
           <button onClick={() => open("My training")}>
             <BookOpen />
             My training
@@ -706,7 +706,9 @@ function App({ id, db, exit, reload, commit }) {
         : r === 1
           ? admin.filter((n) => n !== "Branches")
           : isMaster
-            ? teacher
+            ? u.joined || u.grade || db.history.length
+              ? [...teacher, "My Training"]
+              : teacher
             : pupil;
   let {
     branches,
@@ -719,6 +721,47 @@ function App({ id, db, exit, reload, commit }) {
     messages,
     activity,
   } = scope(db, u);
+  const enrollments = db.enrollments || [];
+  const personalBatches = db.batches.filter(
+    (b) => b.id === u.batch || b.participants?.includes(id),
+  );
+  const personalMarks = db.attendance.filter((m) => m.student === id);
+  const nextLesson = personalBatches
+    .map((b) => ({ b, c: upcoming(b, db.sessions) }))
+    .filter((x) => x.c)
+    .sort((a, b) =>
+      (a.c.day + a.c.starts).localeCompare(b.c.day + b.c.starts),
+    )[0];
+  const people = new Map(db.users.map((p) => [p.id, p]));
+  const starts = new Map(
+    enrollments
+      .filter((e) => !e.ended)
+      .map((e) => [e.batch_id + ":" + e.user_id, e.started]),
+  );
+  const participants = [
+    ...students,
+    ...batches.flatMap((b) =>
+      (b.participants || [])
+        .filter((key) => people.has(key))
+        .map((key) => ({
+          ...people.get(key),
+          batch: b.id,
+          started: starts.get(b.id + ":" + key),
+        })),
+    ),
+  ];
+  const [personalFilter, setPersonalFilter] = useState("");
+  const personalIds = new Set(
+    enrollments.filter((e) => e.user_id === id).map((e) => e.batch_id),
+  );
+  const matchesTraining = (key) =>
+    !personalFilter ||
+    (personalFilter === "masters"
+      ? personalIds.has(key)
+      : personalFilter === "students"
+        ? !personalIds.has(key)
+        : key === personalFilter);
+  const trainingRows = personalMarks.filter((m) => matchesTraining(m.batch));
   const recipients = masters.filter((m) => m.active);
   const unread = messages.filter((x) => x.status === "Unread").length,
     now = attendance.filter((x) => x.date === today),
@@ -919,7 +962,13 @@ function App({ id, db, exit, reload, commit }) {
                         ? scheduleLabel(x)
                         : batches.filter((m) => m.branch === x.id).length}
                     </td>
-                    <td>{students.filter((m) => m[key] === x.id).length}</td>
+                    <td>
+                      {
+                        (x.masters_class ? participants : students).filter(
+                          (m) => m[key] === x.id,
+                        ).length
+                      }
+                    </td>
                     <td>
                       <div className="flex items-center gap-3">
                         <div className="meter">
@@ -941,10 +990,10 @@ function App({ id, db, exit, reload, commit }) {
       </section>
     );
   }
-  function progressCard(detail = false) {
+  function progressCard(detail = false, attendanceRows = attendance) {
     const rank = grades[u.grade - 1],
       target = rank && grades[u.grade];
-    const attended = attendance.filter((a) => a.status === "Present");
+    const attended = attendanceRows.filter((a) => a.status === "Present");
     const recent = attended.filter((a) =>
       u.graded ? a.date > u.graded : a.date >= u.joined,
     );
@@ -988,7 +1037,7 @@ function App({ id, db, exit, reload, commit }) {
         )}
         <div className="practiceNumbers">
           <div>
-            Overall attendance<strong>{rate(attendance)}</strong>
+            Overall attendance<strong>{rate(attendanceRows)}</strong>
           </div>
           <div>
             Since {u.graded ? "grading" : "joining"}
@@ -998,7 +1047,13 @@ function App({ id, db, exit, reload, commit }) {
             </strong>
           </div>
         </div>
-        <button onClick={() => go(detail ? "Analytics" : "My Training")}>
+        <button
+          onClick={() =>
+            detail && isMaster
+              ? document.getElementById("personalAnalytics")?.scrollIntoView()
+              : go(detail ? "Analytics" : "My Training")
+          }
+        >
           {detail ? <ClipboardCheck /> : <BookOpen />}
           {detail ? "Attendance analytics" : "My Training"}
           <ChevronRight />
@@ -1043,24 +1098,40 @@ function App({ id, db, exit, reload, commit }) {
             list={[
               ["Today’s Batches", list.length, CalendarDays],
               ["Unread Messages", unread, Mail],
-              ["Students", students.length, GraduationCap],
+              [
+                batches.some((b) => b.masters_class)
+                  ? "Participants"
+                  : "Students",
+                new Set(participants.map((s) => s.id)).size,
+                GraduationCap,
+              ],
               ["Attendance", rate(now), ClipboardCheck],
             ]}
           />
-          {u.batch && (
-            <section className="between">
-              <div>
-                <h2>My training</h2>
-                <Grade value={u.grade} />
-                <p>
-                  {name(db.batches, u.batch)} ·{" "}
-                  {scheduleLabel(by(db.batches, u.batch))} ·{" "}
-                  {rate(db.attendance.filter((m) => m.student === u.id))}
-                </p>
+          {nav.includes("My Training") && (
+            <section className="nextPractice masterNext">
+              <div className="practiceLabel">
+                <BookOpen />
+                My next training
               </div>
-              <button onClick={() => M("My training")}>View history</button>
+              <h2>
+                {nextLesson
+                  ? nextLesson.b.name +
+                    " · " +
+                    fmt(nextLesson.c.day) +
+                    " · " +
+                    nextLesson.c.starts.slice(0, 5)
+                  : "No upcoming training"}
+              </h2>
+              <div>
+                {grades[u.grade - 1]?.name} · {rate(personalMarks)} attendance
+              </div>
+              <button onClick={() => go("My Training")}>
+                My Training <ChevronRight />
+              </button>
             </section>
           )}
+          <h2>Teaching schedule</h2>
           <Today
             {...{ batches }}
             sessions={db.sessions}
@@ -1118,8 +1189,7 @@ function App({ id, db, exit, reload, commit }) {
       </>
     );
   }
-  function schedule() {
-    let b = batches[0];
+  function schedule(b = batches[0]) {
     if (!b) return <section>Waiting for a batch assignment.</section>;
     return (
       <section>
@@ -1130,7 +1200,7 @@ function App({ id, db, exit, reload, commit }) {
         <b>
           {b.name} · {branches[0]?.name}
         </b>
-        <p>Master {team(b, masters)}</p>
+        <p>Master {team(b, db.users)}</p>
         <div className="weekSlots">
           {days
             .filter((day) => b.days.includes(day))
@@ -1202,13 +1272,44 @@ function App({ id, db, exit, reload, commit }) {
           <h3>{x.title}</h3>
           <p>{x.body}</p>
           {(!r ||
-            (r === 1 && x.created_by === id) ||
-            (r === 2 &&
-              x.created_by === id &&
-              !(x.scope === "Batch" && x.audience === "students"))) && (
-            <button className="link" onClick={() => edit("Announcement", x)}>
-              Edit notice
-            </button>
+            x.created_by === id ||
+            (r === 1 &&
+              x.scope !== "Global" &&
+              (x.target === u.branch ||
+                batches.some((b) => b.id === x.target)))) && (
+            <details className="noticeActions">
+              <summary aria-label="Notice actions">•••</summary>
+              {(!r || x.created_by === id) &&
+                !(x.scope === "Batch" && x.audience === "students") && (
+                  <button
+                    className="link"
+                    onClick={() => edit("Announcement", x)}
+                  >
+                    Edit notice
+                  </button>
+                )}
+              <button
+                className="danger"
+                disabled={db.enrollments === null || saving}
+                onClick={async () => {
+                  if (
+                    await ask(
+                      "Delete notice?",
+                      "Remove “" +
+                        x.title +
+                        "” for all recipients? Any linked class stays scheduled.",
+                      "Delete notice",
+                      { danger: true },
+                    )
+                  )
+                    save("Notice deleted", () =>
+                      rpc("delete_notice", { notice: x.id }),
+                    );
+                }}
+              >
+                Delete notice
+              </button>
+            </details>
           )}
         </section>
       ))
@@ -1271,6 +1372,42 @@ function App({ id, db, exit, reload, commit }) {
       case "Dashboard":
         return dashboard();
       case "My Training":
+        if (isMaster)
+          return (
+            <>
+              <section className="between trainingFilter">
+                <h2>Personal training</h2>
+                <select
+                  aria-label="Training class"
+                  value={personalFilter}
+                  onChange={(e) => setPersonalFilter(e.target.value)}
+                >
+                  <option value="">All training</option>
+                  <option value="students">Student training</option>
+                  <option value="masters">Masters training</option>
+                  {personalBatches.map((b) => (
+                    <option value={b.id} key={b.id}>
+                      {b.name}
+                    </option>
+                  ))}
+                </select>
+              </section>
+              <div className="studentPair trainingPair">
+                {progressCard(true, trainingRows)}
+                <section>
+                  <History x={u} db={db} />
+                </section>
+              </div>
+              {personalBatches
+                .filter((b) => matchesTraining(b.id))
+                .map((b) => (
+                  <React.Fragment key={b.id}>{schedule(b)}</React.Fragment>
+                ))}
+              <Calendar rows={trainingRows} />
+              <h2 id="personalAnalytics">Personal analytics</h2>
+              <Personal key={personalFilter} u={u} attendance={trainingRows} />
+            </>
+          );
         return (
           <>
             <div className="studentPair trainingPair">
@@ -1286,7 +1423,7 @@ function App({ id, db, exit, reload, commit }) {
         return (
           <ClassHistory
             busy={saving}
-            {...{ batches, masters, students, save }}
+            {...{ batches, masters, students: participants, save, open }}
             revision={db.revision}
             start={(c) => {
               go("Attendance");
@@ -1299,7 +1436,14 @@ function App({ id, db, exit, reload, commit }) {
           <Personal {...{ u, db, attendance }} />
         ) : (
           <Insights
-            {...{ students, batches, branches, masters, open }}
+            {...{
+              students: participants,
+              batches,
+              branches,
+              masters,
+              open,
+              hasTypes: db.enrollments !== null,
+            }}
             revision={db.revision}
           />
         );
@@ -1309,7 +1453,7 @@ function App({ id, db, exit, reload, commit }) {
       case "Attendance":
         return (
           <Classes
-            {...{ batches, students, save, Mat, dirty, problem }}
+            {...{ batches, students: participants, save, Mat, dirty, problem }}
             userId={id}
             busy={saving}
             resetError={() => fail("")}
@@ -1605,7 +1749,7 @@ function App({ id, db, exit, reload, commit }) {
           </div>
 
           {page === "Dashboard" &&
-            u.batch &&
+            (u.batch || isMaster) &&
             db.history.find((h) => h.student_id === u.id)?.reason ===
               "Promotion" && (
               <section className="between">
@@ -1613,13 +1757,7 @@ function App({ id, db, exit, reload, commit }) {
                   <b>Promoted to {grades[u.grade - 1]?.name}</b>
                   <p>{u.graded}</p>
                 </div>
-                <button
-                  onClick={() =>
-                    r === 3 ? go("My Training") : M("My training")
-                  }
-                >
-                  Belt history
-                </button>
+                <button onClick={() => go("My Training")}>Belt history</button>
               </section>
             )}
           {pullDown && <p role="status">Refreshing…</p>}
@@ -1708,7 +1846,9 @@ function App({ id, db, exit, reload, commit }) {
                 )}
               </OnDemand>
             ) : modal.title === "Promote students" ? (
-              <Promotion {...{ x: modal.x, students, batches, u, save }} />
+              <Promotion
+                {...{ x: modal.x, students: participants, batches, u, save }}
+              />
             ) : modal === "Bulk admission" ? (
               <Bulk {...{ branches, batches, db, r, save }} />
             ) : modal === "Reports" ? (
@@ -1752,7 +1892,14 @@ function App({ id, db, exit, reload, commit }) {
             ) : modal === "More" ? (
               <nav>{nav.map(navButton)}</nav>
             ) : modal === "Profile" ? (
-              <ProfilePanel user={u} db={db} save={save} open={M} />
+              <ProfilePanel
+                user={u}
+                db={db}
+                save={save}
+                open={(value) =>
+                  value === "My training" ? go("My Training") : M(value)
+                }
+              />
             ) : modal === "Activity" ? (
               <Activity
                 events={db.events}
@@ -1903,6 +2050,7 @@ function Directory({
           key={x.id}
           title={x.name}
           body={[
+            x.masters_class && "Masters Class",
             cred && roles[x.role],
             x.login,
             x.location,
@@ -1957,6 +2105,7 @@ function Editor({
     post = kind === "Announcement",
     cred = kind === "Credential",
     fresh = !x.id;
+  const [advanced, setAdvanced] = useState(!!x.masters_class);
   const [picture, pickPhoto] = useState(undefined),
     [fullName, setName] = useState(""),
     [custom, setCustom] = useState(null);
@@ -2012,6 +2161,30 @@ function Editor({
         ? Object.fromEntries(v.days.map((d) => [d, form.get("time-" + d)]))
         : null;
       if (v.day_times) v.time = v.day_times[v.days[0]];
+      if (advanced) {
+        const ids = form.getAll("learners");
+        if (ids.some((person) => v.masters.includes(person)))
+          return E("A Master cannot teach and train in the same class.");
+        v.prior = x.participants || [];
+        v.advanced = Object.fromEntries(
+          ids.map((person) => [
+            person,
+            Number(form.get("rank-" + person)) || null,
+          ]),
+        );
+        const leaving = v.prior.filter((key) => !ids.includes(key));
+        if (
+          leaving.length &&
+          !(await ask(
+            "End enrollment?",
+            leaving.map((key) => name(db.users, key)).join(", ") +
+              " will leave this class. All records will be kept.",
+            "End enrollment",
+            { danger: true },
+          ))
+        )
+          return;
+      }
       const selected = form.getAll("members").map((key) => by(db.users, key));
       if (
         selected.some(
@@ -2200,6 +2373,19 @@ function Editor({
             )}
             {batch && (
               <>
+                <label>
+                  Class type
+                  <select
+                    value={advanced ? "masters" : "students"}
+                    disabled={!fresh}
+                    onChange={(e) => setAdvanced(e.target.value === "masters")}
+                  >
+                    <option value="students">Students Class</option>
+                    <option value="masters" disabled={db.enrollments === null}>
+                      Masters Class
+                    </option>
+                  </select>
+                </label>
                 <PeoplePicker
                   label="Assigned Masters"
                   field="masters"
@@ -2210,27 +2396,63 @@ function Editor({
                   )}
                 />
                 <Schedule batch={x} />
-                <PeoplePicker
-                  key={"members-" + b}
-                  field="members"
-                  label="Add existing students"
-                  includeInactive
-                  choices={db.users
-                    .filter(
-                      (person) =>
-                        person.role === 3 &&
-                        !person.archived &&
-                        person.branch === b &&
-                        person.batch !== undefined &&
-                        person.batch !== x.id,
-                    )
-                    .map((person) => ({
-                      ...person,
-                      detail: person.batch
-                        ? name(batches, person.batch)
-                        : "Unassigned",
-                    }))}
-                />
+                {advanced ? (
+                  <>
+                    <p>
+                      Choose Masters who train here. Their other classes and
+                      records stay unchanged.
+                    </p>
+                    <PeoplePicker
+                      key={"learners" + b}
+                      field="learners"
+                      initial={x.participants || []}
+                      choices={masters.filter((m) => m.branch === b)}
+                      label="Enrolled Masters"
+                      renderSelected={(person) =>
+                        person &&
+                        !person.joined && (
+                          <label>
+                            Starting rank · {person.name}
+                            <select
+                              required
+                              name={"rank-" + person.id}
+                              defaultValue=""
+                            >
+                              <option value="">Select current Dan</option>
+                              {grades.slice(9).map((g) => (
+                                <option key={g.id} value={g.id}>
+                                  {g.name}
+                                </option>
+                              ))}
+                            </select>
+                          </label>
+                        )
+                      }
+                    />
+                  </>
+                ) : (
+                  <PeoplePicker
+                    key={"members-" + b}
+                    field="members"
+                    label="Add existing students"
+                    includeInactive
+                    choices={db.users
+                      .filter(
+                        (person) =>
+                          person.role === 3 &&
+                          !person.archived &&
+                          person.branch === b &&
+                          person.batch !== undefined &&
+                          person.batch !== x.id,
+                      )
+                      .map((person) => ({
+                        ...person,
+                        detail: person.batch
+                          ? name(batches, person.batch)
+                          : "Unassigned",
+                      }))}
+                  />
+                )}
               </>
             )}
             {!batch &&
@@ -2244,7 +2466,7 @@ function Editor({
                     {pick(
                       "batch",
                       "Batch",
-                      batches.filter((c) => c.branch === b),
+                      batches.filter((c) => c.branch === b && !c.masters_class),
                     )}
 
                     {field(
@@ -2353,7 +2575,9 @@ function Mat({
   const [query, Q] = useState("");
   const [draft, F] = useState({});
   const register = new Map(attendance.map((a) => [a.student, a]));
-  let roster = students.filter((x) => x.batch === batch),
+  let roster = students.filter(
+      (x) => x.batch === batch && (!x.started || x.started <= date),
+    ),
     exists = (s) => register.get(s.id),
     get = (s) => draft[s.id] || exists(s) || {},
     mark = (s, status) => ({
