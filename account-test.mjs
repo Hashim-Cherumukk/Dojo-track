@@ -653,6 +653,13 @@ try {
     if (role === "main_admin") {
       await p.setViewportSize({ width: 1300, height: 930 });
       await p.click("aside [title=Masters]");
+      await p.getByText("Add Master", { exact: true }).click();
+      const dan = p.locator("select[name=grade]");
+      assert.equal(await dan.evaluate((el) => el.checkValidity()), false);
+      assert.equal(await dan.locator("option:not([disabled])").count(), 10);
+      await dan.selectOption("13");
+      assert.equal(await dan.evaluate((el) => el.checkValidity()), true);
+      await p.click("button[title=Close]");
       await p.getByText("Set Dan", { exact: true }).first().click();
       await p.selectOption("[name=dan]", "11");
       await p.getByText("Save rank", { exact: true }).click();

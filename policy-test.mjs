@@ -637,4 +637,29 @@ await as(0);
 await count("announcements where title='Group' and body='Testing'", 0);
 await db.exec("select delete_notice(" + id(97) + ")");
 console.log("Masters training and notice permissions passed");
+await db.exec("reset role");
+await db.exec(readFileSync("supabase/required-dan.sql", "utf8"));
+await count("student_profiles where user_id=" + id(4) + " and grade=10", 1);
+await count("student_profiles where user_id=" + id(99) + " and grade=15", 1);
+await db.exec("insert into auth.users(id) values(" + id(100) + ")");
+const createMaster = (grade) =>
+  db.query("select manage_account($1,$2,'Master',$3,true)", [
+    id(1).slice(1, -1),
+    id(100).slice(1, -1),
+    JSON.stringify({
+      name: "New instructor",
+      login: "newmaster",
+      branch: id(1).slice(1, -1),
+      grade,
+    }),
+  ]);
+await assert.rejects(createMaster());
+await assert.rejects(createMaster(9));
+await assert.rejects(createMaster(20));
+await createMaster(14);
+await count("student_profiles where user_id=" + id(100) + " and grade=14", 1);
+await as(1);
+await db.exec("select set_master_rank(" + id(100) + ",14,15)");
+await count("student_profiles where user_id=" + id(100) + " and grade=15", 1);
+console.log("Required Dan, legacy defaults and profile upgrades passed");
 await db.close();

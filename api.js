@@ -191,7 +191,7 @@ export async function readDB(id, signal) {
       "belt_history",
       (q) => q.eq("student_id", id),
       signal,
-      "id,student_id,previous,grade,graded_on,reason,instructors,branch_name,batch_name,attended,reversed,created_at",
+      "id,student_id,batch_id,previous,grade,graded_on,reason,instructors,branch_name,batch_name,attended,reversed,created_at",
     ),
     activityPage(0, 5, signal),
     list(

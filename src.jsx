@@ -594,7 +594,7 @@ function Portal() {
     </ConfirmProvider>
   );
 }
-function ProfilePanel({ user, db, save, open }) {
+function ProfilePanel({ user, db, save, open, hasTraining }) {
   const [editing, setEditing] = useState(false);
   const batch = by(db.batches, user.batch);
   return (
@@ -647,7 +647,7 @@ function ProfilePanel({ user, db, save, open }) {
         )}
       </dl>
       <div className="profileLinks">
-        {(user.joined || user.grade) && user.role === 2 && (
+        {hasTraining && user.role === 2 && (
           <button onClick={() => open("My training")}>
             <BookOpen />
             My training
@@ -697,6 +697,17 @@ function App({ id, db, exit, reload, commit }) {
     window.scrollTo(0, 0);
   }
   let u = by(db.users, id);
+  const hasTraining =
+    !!u.batch ||
+    db.enrollments?.some((e) => e.user_id === id) ||
+    db.history.some(
+      (h) =>
+        h.student_id === id &&
+        (h.batch_id ||
+          h.reason === "Admission" ||
+          h.reason.startsWith("Existing record")),
+    ) ||
+    db.attendance.some((m) => m.student === id);
   let r = u.role,
     isAdmin = r < 2,
     isMaster = r === 2,
@@ -706,7 +717,7 @@ function App({ id, db, exit, reload, commit }) {
         : r === 1
           ? admin.filter((n) => n !== "Branches")
           : isMaster
-            ? u.joined || u.grade || db.history.length
+            ? hasTraining
               ? [...teacher, "My Training"]
               : teacher
             : pupil;
@@ -1752,7 +1763,7 @@ function App({ id, db, exit, reload, commit }) {
           </div>
 
           {page === "Dashboard" &&
-            (u.batch || isMaster) &&
+            (u.batch || (isMaster && hasTraining)) &&
             db.history.find((h) => h.student_id === u.id)?.reason ===
               "Promotion" && (
               <section className="between">
@@ -1950,6 +1961,7 @@ function App({ id, db, exit, reload, commit }) {
               <nav>{nav.map(navButton)}</nav>
             ) : modal === "Profile" ? (
               <ProfilePanel
+                hasTraining={hasTraining}
                 user={u}
                 db={db}
                 save={save}
@@ -2504,6 +2516,21 @@ function Editor({
                   />
                 )}
               </>
+            )}
+            {fresh && kind === "Master" && (
+              <label>
+                Current Dan
+                <select name="grade" required defaultValue="">
+                  <option disabled value="">
+                    Select Dan
+                  </option>
+                  {grades.slice(9).map((g) => (
+                    <option key={g.id} value={g.id}>
+                      {g.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
             )}
             {!batch &&
               !branch &&
