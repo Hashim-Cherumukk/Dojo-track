@@ -940,6 +940,71 @@ function App({ id, db, exit, reload, commit }) {
       </section>
     );
   }
+  function progressCard(detail = false) {
+    const rank = grades[u.grade - 1],
+      target = rank && grades[u.grade];
+    const attended = attendance.filter((a) => a.status === "Present");
+    const recent = attended.filter((a) =>
+      u.graded ? a.date > u.graded : a.date >= u.joined,
+    );
+    return (
+      <section className="studentProgress">
+        <div className="rankStrip">
+          <div>
+            <small>Current rank</small>
+            <h2>{rank?.rank || "Unconfirmed"}</h2>
+            {rank?.belt || u.belt} belt
+          </div>
+          <div
+            className="tiedBelt"
+            aria-hidden="true"
+            style={{ "--fabric": rank?.paint || "#eee" }}
+          >
+            <div />
+          </div>
+        </div>
+        {detail && (
+          <div className="rankDates">
+            {target && (
+              <div>
+                Next rank
+                <b>
+                  <Grade value={target.id} />
+                </b>
+              </div>
+            )}
+            {u.graded && (
+              <div>
+                Last grading<b>{fmt(u.graded, { dateStyle: "medium" })}</b>
+              </div>
+            )}
+            {u.joined && (
+              <div>
+                Joined<b>{fmt(u.joined, { dateStyle: "medium" })}</b>
+              </div>
+            )}
+          </div>
+        )}
+        <div className="practiceNumbers">
+          <div>
+            Overall attendance<strong>{rate(attendance)}</strong>
+          </div>
+          <div>
+            Since {u.graded ? "grading" : "joining"}
+            <strong>
+              {recent.length}{" "}
+              <small>{recent.length === 1 ? "class" : "classes"}</small>
+            </strong>
+          </div>
+        </div>
+        <button onClick={() => go(detail ? "Analytics" : "My Training")}>
+          {detail ? <ClipboardCheck /> : <BookOpen />}
+          {detail ? "Attendance analytics" : "My Training"}
+          <ChevronRight />
+        </button>
+      </section>
+    );
+  }
   function dashboard() {
     if (isAdmin)
       return (
@@ -1012,32 +1077,41 @@ function App({ id, db, exit, reload, commit }) {
       next = upcoming(b, db.sessions);
     return (
       <>
-        <Stats
-          list={[
-            [u.belt + " belt", grades[u.grade - 1]?.rank || "Review", Medal],
-            ["Overall attendance", rate(attendance), ClipboardCheck],
-            [
-              u.graded ? "Since grading" : "Since joining",
-              attendance.filter(
-                (a) =>
-                  (u.graded ? a.date > u.graded : a.date >= u.joined) &&
-                  a.status === "Present",
-              ).length,
-              GraduationCap,
-            ],
-            [
-              "Next class",
-              next ? fmt(next.day) + " · " + next.starts.slice(0, 5) : "—",
-              CalendarDays,
-            ],
-          ]}
-        />
-        {schedule()}
-        <button onClick={() => go("My Training")}>
-          <BookOpen />
-          My Training
-          <ChevronRight />
-        </button>
+        <div className="studentPair">
+          <section className="nextPractice">
+            <div className="practiceLabel">
+              <CalendarDays /> Next class
+            </div>
+            {next ? (
+              <div>
+                <h2>
+                  {fmt(next.day, {
+                    weekday: "short",
+                    day: "numeric",
+                    month: "short",
+                  })}
+                </h2>
+                <strong>{next.starts.slice(0, 5)}</strong>
+              </div>
+            ) : (
+              <h2>
+                {b ? "No upcoming classes" : "Waiting for a batch assignment"}
+              </h2>
+            )}
+            {b && (
+              <div>
+                <b>
+                  {b.name} · {branches[0]?.name}
+                </b>
+                <div>Master {team(b, masters)}</div>
+              </div>
+            )}
+            <button onClick={() => go("Classes")}>
+              View schedule <ChevronRight />
+            </button>
+          </section>
+          {progressCard()}
+        </div>
         <h2>Latest notices</h2>
         {posts()}
       </>
@@ -1188,27 +1262,13 @@ function App({ id, db, exit, reload, commit }) {
       case "My Training":
         return (
           <>
-            <section>
-              <h2>Current rank</h2>
-              <Grade value={u.grade} fallback={u.belt} />
-              <p>
-                Joined {u.joined} {u.graded && " · Last grading " + u.graded}
-              </p>
-              <p>
-                {
-                  attendance.filter(
-                    (x) =>
-                      x.status === "Present" &&
-                      (u.graded ? x.date > u.graded : x.date >= u.joined),
-                  ).length
-                }{" "}
-                classes since {u.graded ? "grading" : "joining"}
-              </p>
-            </section>
+            <div className="studentPair trainingPair">
+              {progressCard(true)}
+              <section>
+                <History x={u} db={db} />
+              </section>
+            </div>
             {schedule()}
-            <section>
-              <History x={u} db={db} />
-            </section>
           </>
         );
       case "History":

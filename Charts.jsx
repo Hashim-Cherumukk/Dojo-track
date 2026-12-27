@@ -316,6 +316,7 @@ export function Line({
               </div>
             ))}
             <svg
+              key={active.map((l) => l.id + draw(l.data)).join("|")}
               viewBox="0 0 1000 200"
               preserveAspectRatio="none"
               aria-hidden="true"

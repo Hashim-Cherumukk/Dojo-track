@@ -582,7 +582,7 @@ dialog::backdrop {
 }
 @media (prefers-reduced-motion: no-preference) {
   .linePlot svg {
-    animation: reveal 0.45s ease;
+    animation: drawTrend 0.94s cubic-bezier(0.3, 0.1, 0.25, 1) both;
   }
   .attendanceRing circle {
     transition: stroke-width 0.15s;
@@ -921,4 +921,195 @@ dialog::backdrop {
 }
 .axis > span:only-child {
   margin-inline: auto;
+}
+@keyframes drawTrend {
+  from {
+    clip-path: inset(-10px 100% -10px -10px);
+  }
+  to {
+    clip-path: inset(-10px);
+  }
+}
+.mini aside {
+  padding-top: 0;
+}
+.mini aside .logo {
+  display: flex;
+  justify-content: center;
+  padding: 0;
+  font-size: 0;
+}
+.mini aside .logo img {
+  margin: 0;
+}
+.studentPair {
+  display: grid;
+  grid-template-columns: 1.18fr 1fr;
+  gap: 18px;
+}
+.studentPair section {
+  margin: 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.studentPair .nextPractice,
+.studentProgress {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+.studentPair .nextPractice {
+  background: linear-gradient(120deg, #182234 45%, #283650);
+  color: white;
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+}
+.nextPractice:before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: repeating-radial-gradient(
+    circle at 108% 0%,
+    transparent 0 15px,
+    #ffffff10 16px 17px
+  );
+  mask-image: linear-gradient(100deg, transparent 28%, black);
+}
+.practiceLabel,
+.rankStrip,
+.rankDates > div {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+.practiceLabel,
+.rankStrip small {
+  font-size: 12px;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+  font-weight: 650;
+}
+.nextPractice h2,
+.rankStrip h2 {
+  font-size: 24px;
+  line-height: 1.25;
+  margin: 4px 0;
+}
+.nextPractice strong {
+  font-size: 44px;
+  line-height: 1;
+  letter-spacing: -2px;
+}
+.studentPair :is(.studentProgress, .nextPractice) > button {
+  margin-top: auto;
+  min-height: 44px;
+}
+.nextPractice > button {
+  align-self: start;
+  background: #c51e37;
+  color: white;
+  border: none;
+  padding-inline: 18px;
+}
+.nextPractice > button:hover {
+  background: #a5142e;
+  color: white;
+}
+.rankStrip,
+.rankDates > div {
+  justify-content: space-between;
+}
+.tiedBelt {
+  width: 38%;
+  max-width: 160px;
+  position: relative;
+  margin-bottom: 12px;
+}
+.tiedBelt,
+.tiedBelt div,
+.tiedBelt:before,
+.tiedBelt:after {
+  background: var(--fabric);
+  height: 19px;
+  border-radius: 3px;
+  box-shadow:
+    inset 0 0 0 1px #0002,
+    inset 0 -4px 0 #0001,
+    0 3px 5px #0002;
+}
+.tiedBelt:before,
+.tiedBelt:after {
+  content: "";
+  position: absolute;
+  width: 45%;
+  top: 13px;
+  left: 50%;
+  transform-origin: left;
+  transform: rotate(32deg);
+}
+.tiedBelt:before {
+  transform: rotate(148deg);
+}
+.tiedBelt div {
+  position: relative;
+  z-index: 1;
+  width: 26px;
+  margin: auto;
+  height: 25px;
+  transform: translateY(-3px) rotate(-9deg);
+}
+.practiceNumbers {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  border-top: 1px solid var(--line);
+  padding-top: 16px;
+  gap: 12px;
+}
+.practiceNumbers > div,
+.rankDates,
+.rankStrip small {
+  color: var(--muted);
+  font-size: 13px;
+}
+.practiceNumbers strong,
+.rankDates b {
+  color: #192234;
+}
+.practiceNumbers strong {
+  display: block;
+  font-size: 24px;
+}
+.practiceNumbers small {
+  font-size: 14px;
+  font-weight: 500;
+}
+.rankDates {
+  display: grid;
+  gap: 10px;
+}
+[data-theme="dark"] .studentPair .nextPractice {
+  background: linear-gradient(120deg, #192538, #293952);
+  color: white;
+}
+[data-theme="dark"] :is(.practiceNumbers strong, .rankDates b) {
+  color: white;
+}
+.trainingPair {
+  grid-template-columns: 1fr 1.2fr;
+  align-items: start;
+}
+@media (max-width: 950px) {
+  .studentPair {
+    grid-template-columns: 1fr;
+    gap: 14px;
+  }
+  .studentPair .nextPractice,
+  .studentProgress {
+    gap: 15px;
+  }
+  .nextPractice strong {
+    font-size: 36px;
+  }
 }
