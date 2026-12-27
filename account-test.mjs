@@ -153,14 +153,12 @@ try {
         ];
       }
       if (path === "messages" && Array.isArray(req.postDataJSON()))
-        json = req
-          .postDataJSON()
-          .map((x, i) => ({
-            ...x,
-            id: "msg" + i,
-            created_at: new Date().toISOString(),
-            status: "unread",
-          }));
+        json = req.postDataJSON().map((x, i) => ({
+          ...x,
+          id: "msg" + i,
+          created_at: new Date().toISOString(),
+          status: "unread",
+        }));
       if (path === "announcements" && req.method() === "POST") {
         const stamp = new Date().toISOString();
         json = req
@@ -525,9 +523,13 @@ try {
       await p.waitForTimeout(500);
       await p.screenshot({ path: "/tmp/quick.png" });
       await p.click("footer [title=History]");
-      await p.selectOption(".studentReview select", "s");
+      await p.selectOption(".studentReview select", "c");
+      const record = p.locator(".studentRecord>button").first();
+      assert.match(await record.innerText(), /9th Kyu/);
+      await record.click();
       await p.getByText("Best streak").waitFor();
-      await p.getByText("Back to classes").click();
+      await record.click();
+      await p.locator(".logHeading").first().scrollIntoViewIfNeeded();
       await p.locator(".logHeading").waitFor();
       await p.waitForTimeout(350);
       await p.screenshot({ path: "/tmp/history-mobile.png" });
