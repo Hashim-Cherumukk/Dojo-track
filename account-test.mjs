@@ -130,6 +130,13 @@ try {
         masters_class: true,
       });
     }
+    if (role === "master")
+      tables.batches.push({
+        ...tables.batches[0],
+        id: "dan",
+        name: "Dan group",
+        masters_class: true,
+      });
     const reads = [];
     let promoted = false,
       saved = false,
@@ -250,6 +257,23 @@ try {
           },
         ];
         json = "extra";
+      }
+      if (
+        path === "master_enrollments" &&
+        req.url().includes("batch_id=eq.dan")
+      ) {
+        json = [
+          {
+            id: "new",
+            user_id: "trainee",
+            started: "2024-01-01",
+            users: {
+              id: "trainee",
+              name: "New Master",
+              student_profiles: { grade: 12, current_belt: "Black" },
+            },
+          },
+        ];
       }
       if (path === "mark_class" && req.method() === "POST") {
         saved = req.postDataJSON().marks[0].status === "present";
@@ -522,6 +546,25 @@ try {
       await p.screenshot({ path: "/tmp/personal-master.png" });
       await p.click("footer [title=Dashboard]");
       await p.getByText("Take Attendance").click();
+      await p.getByRole("button", { name: "Dan group", exact: true }).click();
+      await p
+        .locator(".mat")
+        .getByText(/New Master/)
+        .waitFor();
+      assert.equal(await p.locator(".mat").count(), 1);
+      await p.getByText("Mark All Present").click();
+      const posted = p.waitForRequest(
+        (req) => req.url().endsWith("/mark_class") && req.method() === "POST",
+      );
+      await p.getByText("Save Attendance").click();
+      const body = (await posted).postDataJSON();
+      assert.equal(body.class_id, "dan");
+      assert.deepEqual(
+        body.marks.map((m) => m.student_id),
+        ["trainee"],
+      );
+      await p.getByText("Attendance marked").waitFor();
+      await p.getByRole("button", { name: "Class", exact: true }).click();
       await p.click("header .profile");
       await p.getByLabel("Appearance").selectOption("Dark");
       await p.click("button[title=Close]");

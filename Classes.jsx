@@ -298,6 +298,33 @@ function SessionForm({ c, batches, save, done, close, busy }) {
     </form>
   );
 }
+// Enrollment may change while an instructor keeps the app open.
+async function masterRoster(batch, signal) {
+  const entries = await list(
+    "master_enrollments",
+    (q) => q.eq("batch_id", batch).is("ended", null),
+    signal,
+    "id,user_id,started,users(id,name,student_profiles(grade,current_belt))",
+  );
+  return entries
+    .map(({ users: person, started, user_id }) => {
+      if (!person || person.id !== user_id)
+        throw Error("Incomplete enrollment");
+      const profile = Array.isArray(person.student_profiles)
+        ? person.student_profiles[0]
+        : person.student_profiles;
+      return {
+        id: user_id,
+        name: person.name,
+        batch,
+        started,
+        grade: profile?.grade,
+        belt: profile?.current_belt,
+      };
+    })
+    .sort((a, b) => a.name.localeCompare(b.name));
+}
+
 export function Classes({
   batches,
   students,
@@ -367,6 +394,15 @@ export function Classes({
       signal,
     ),
   );
+  const { data: members, pending: loadingMembers } = useQuery(
+    b?.masters_class && resource ? "enrolled/" + resource : null,
+    (signal) => masterRoster(batch, signal),
+  );
+  const roll = b?.masters_class ? members || [] : students;
+  const eligible = roll.filter(
+    (person) =>
+      person.batch === batch && (!person.started || person.started <= date),
+  );
   if (!b) return <section>No assigned batches.</section>;
   const classes = sessionsFor(b, date, rows || []),
     c =
@@ -383,7 +419,7 @@ export function Classes({
         <button onClick={() => choose(batch, date)}>Reload sessions</button>
       </section>
     );
-  const size = students.filter((s) => s.batch === batch).length;
+  const size = eligible.length;
   function shift(n) {
     const d = new Date(date + "T12:00");
     d.setDate(d.getDate() + n);
@@ -445,9 +481,11 @@ export function Classes({
           <div>
             <h2>{b.name}</h2>
             <p>
-              {size}{" "}
+              {loadingMembers ? "…" : size}{" "}
               {b?.masters_class
-                ? "Masters"
+                ? size === 1
+                  ? "Master"
+                  : "Masters"
                 : size === 1
                   ? "student"
                   : "students"}
@@ -491,6 +529,54 @@ export function Classes({
               No session on this date. Start a Quick Class to take attendance.
             </p>
           ))}
+        {date && c?.cancelled && (
+          <p>This class was cancelled. Restore it to take attendance.</p>
+        )}
+        {date > today && !c?.cancelled && (
+          <p>Attendance opens on the class date.</p>
+        )}
+        {b.masters_class && date && (
+          <div className="mt-3">
+            {loadingMembers || (
+              <>
+                {!members?.length ? (
+                  <p>
+                    No Masters enrolled. A dojo admin can add Masters from
+                    Batches.
+                  </p>
+                ) : !size ? (
+                  <p>
+                    Enrollment starts on{" "}
+                    {members.map((m) => m.started).sort()[0]}. Choose a later
+                    class date.
+                  </p>
+                ) : null}
+                {members?.length > 0 && (
+                  <details open={!c || c.cancelled || date > today || !size}>
+                    <summary className="cursor-pointer py-2">
+                      Enrolled Masters · {members.length}
+                    </summary>
+                    {members.map((m) => (
+                      <div key={m.id} className="between py-2">
+                        <b>{m.name}</b>
+                        <small>
+                          {m.started > date ? "Starts " + m.started : m.belt}
+                        </small>
+                      </div>
+                    ))}
+                  </details>
+                )}
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => change(batch, date, key)}
+                >
+                  Refresh roster
+                </button>
+              </>
+            )}
+          </div>
+        )}
       </section>
       {mode && (mode !== "edit" || (!pending && c)) && (
         <Sheet
@@ -524,24 +610,40 @@ export function Classes({
           )}
         </Sheet>
       )}
-      {!mode && !pending && c && !c.cancelled && date <= today && (
-        <OnDemand
-          resource={resource + "/" + c.id}
-          load={(signal) =>
-            c.id
-              ? readMarks((q) => q.eq("session_id", c.id), signal)
-              : Promise.resolve([])
-          }
-        >
-          {(attendance) => (
-            <Mat
-              key={resource + "/" + c.id}
-              {...{ batch, date, students, attendance, save, c, dirty, busy }}
-              done={() => choose(batch, date, c.id)}
-            />
-          )}
-        </OnDemand>
-      )}
+      {!mode &&
+        !pending &&
+        !loadingMembers &&
+        (!b.masters_class || size > 0) &&
+        c &&
+        !c.cancelled &&
+        date <= today && (
+          <OnDemand
+            resource={resource + "/" + c.id}
+            load={(signal) =>
+              c.id
+                ? readMarks((q) => q.eq("session_id", c.id), signal)
+                : Promise.resolve([])
+            }
+          >
+            {(attendance) => (
+              <Mat
+                key={resource + "/" + c.id}
+                {...{
+                  batch,
+                  date,
+                  students: eligible,
+                  attendance,
+                  save,
+                  c,
+                  dirty,
+                  busy,
+                }}
+                mastersClass={b.masters_class}
+                done={() => choose(batch, date, c.id)}
+              />
+            )}
+          </OnDemand>
+        )}
     </>
   );
 }

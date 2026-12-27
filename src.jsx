@@ -2639,6 +2639,7 @@ function Editor({
   );
 }
 function Mat({
+  mastersClass,
   batch,
   date,
   students,
@@ -2691,7 +2692,7 @@ function Mat({
           <Search />
           <input
             type="search"
-            placeholder="Search students"
+            placeholder={mastersClass ? "Search Masters" : "Search students"}
             value={query}
             onChange={(e) => Q(e.target.value)}
           />
@@ -2709,7 +2710,11 @@ function Mat({
         <>
           {" "}
           {!roster.length && <p>No students assigned.</p>}
-          {!filtered.length && !!roster.length && <p>No matching students.</p>}
+          {!filtered.length && !!roster.length && (
+            <p>
+              {mastersClass ? "No matching Masters." : "No matching students."}
+            </p>
+          )}
           {filtered.map((s) => (
             <div
               className={changes.includes(s) ? "mat changed" : "mat"}
