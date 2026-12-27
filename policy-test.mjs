@@ -120,6 +120,7 @@ await db.exec(
   "reset role;create schema storage;create table storage.buckets(id text,name text,public boolean,file_size_limit int,allowed_mime_types text[]); create table storage.objects(bucket_id text,name text)",
 );
 await db.exec(readFileSync("supabase/training.sql", "utf8"));
+await db.exec(readFileSync("supabase/undo.sql", "utf8"));
 await as(3);
 function promote(grade, day = 0) {
   return db.exec(
@@ -133,9 +134,36 @@ await assert.rejects(
 );
 await as(4);
 await assert.rejects(promote(2));
+const undoEvent = (
+  await db
+    .query("reset role")
+    .then(() =>
+      db.query("select event_id from belt_history where reason='Promotion'"),
+    )
+).rows[0].event_id;
+for (const actor of [2, 4, 5]) {
+  await as(actor);
+  await assert.rejects(db.exec("select undo_grading('" + undoEvent + "')"));
+}
+for (const actor of [3, 1]) {
+  await as(actor);
+  await db.exec(
+    "select undo_grading(event_id) from belt_history where reason='Promotion' and not reversed",
+  );
+  assert.equal(
+    (
+      await db.query(
+        "select grade from student_profiles where user_id=" + id(5),
+      )
+    ).rows[0].grade,
+    1,
+  );
+  await as(3);
+  await promote(1);
+}
 await as(0);
 await db.exec(
-  "select undo_grading(event_id) from belt_history where reason='Promotion'",
+  "select undo_grading(event_id) from belt_history where reason='Promotion' and not reversed",
 );
 await db.exec(
   "reset role;update users set is_active=true;update student_profiles set grade=9 where user_id=" +

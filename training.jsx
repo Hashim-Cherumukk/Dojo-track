@@ -252,7 +252,7 @@ function stats(s, marks) {
     streak + " consecutive absences",
   ].join(" · ");
 }
-export function History({ x, db, save, admin = false }) {
+export function History({ x, db, save, canUndo = false }) {
   const ask = useConfirm();
   const items = db.history.filter((h) => h.student_id === x.id);
   return (
@@ -283,7 +283,7 @@ export function History({ x, db, save, admin = false }) {
               .filter(Boolean)
               .join(" · ")}
           </p>
-          {admin &&
+          {canUndo &&
             h.groupSize > 0 &&
             !h.reversed &&
             h.reason === "Promotion" &&
@@ -294,20 +294,23 @@ export function History({ x, db, save, admin = false }) {
                   const n = h.groupSize;
                   if (
                     await ask(
-                      "Reverse grading?",
-                      "Reverse this entire grading for " +
+                      "Undo promotion?",
+                      "Restore the previous belt and grading date for " +
                         n +
-                        " student(s)? The correction will stay in history.",
-                      "Reverse grading",
+                        (n === 1
+                          ? " student?"
+                          : " students? This undoes the whole group.") +
+                        " Attendance stays unchanged and the correction remains in belt history.",
+                      "Undo promotion",
                       { danger: true },
                     )
                   )
-                    save("Grading reversed", () =>
+                    save("Promotion undone", () =>
                       rpc("undo_grading", { event: h.event_id }),
                     );
                 }}
               >
-                Reverse grading ({h.groupSize})
+                Undo promotion ({h.groupSize})
               </button>
             )}
         </div>
@@ -416,7 +419,10 @@ export function StudentCard({ x, u, db, edit, save, Calendar, open }) {
           </button>
         </div>
       )}
-      <History {...{ x, db, save }} admin={u.role === 0} />
+      <History
+        {...{ x, db, save }}
+        canUndo={admin || (u.role === 2 && u.id !== x.id)}
+      />
       <Calendar rows={db.attendance.filter((m) => m.student === x.id)} />
       {admin && !approved && <DeleteControl kind="Student" x={x} save={save} />}
     </>

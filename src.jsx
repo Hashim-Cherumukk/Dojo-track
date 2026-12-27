@@ -1691,7 +1691,7 @@ function App({ id, db, exit, reload, commit }) {
             ) : modal.title === "Student profile" ? (
               <OnDemand
                 resource={modal.x.id + "/" + db.revision}
-                load={(signal) => profileDetails(modal.x.id, !r, signal)}
+                load={(signal) => profileDetails(modal.x.id, r < 3, signal)}
               >
                 {(details) => (
                   <StudentCard
