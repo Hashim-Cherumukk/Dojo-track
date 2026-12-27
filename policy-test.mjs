@@ -504,4 +504,53 @@ await count("attendance", 3);
 console.log(
   "Scoped session analytics, notices, rescheduling and deletion passed",
 );
+await db.exec("reset role");
+await db.exec(readFileSync("supabase/promotion.sql", "utf8"));
+await as(3);
+const gradeNow = async () =>
+  (await db.query("select grade from student_profiles where user_id=" + id(8)))
+    .rows[0].grade;
+const before = await gradeNow();
+const advance = (from, to) =>
+  db.query(
+    `select promote_batch(${lessonBatch},current_date,jsonb_build_object(${id(8)}::text,${to === undefined ? from : "jsonb_build_object('from'," + from + ",'to'," + to + ")"})) as event`,
+  );
+await assert.rejects(advance(before, before));
+await assert.rejects(advance(before, 20));
+await as(4);
+await assert.rejects(advance(before, 19));
+await as(3);
+const firstStep = (await advance(before)).rows[0].event;
+await assert.rejects(advance(before, 19));
+const jump = (await advance(before + 1, 19)).rows[0].event;
+assert.equal(await gradeNow(), 19);
+const reverseStep = (event) => db.query("select undo_grading($1)", [event]);
+await assert.rejects(reverseStep(firstStep));
+await reverseStep(jump);
+assert.equal(await gradeNow(), before + 1);
+await reverseStep(firstStep);
+assert.equal(await gradeNow(), before);
+console.log(
+  "Same-day grading, direct rank, permissions and ordered undo passed",
+);
+// Synthetic bulk run in disposable PGlite only.
+await db.exec(`reset role;
+create temporary table sample as select gen_random_uuid() as uid, i from generate_series(1,500) i;
+insert into auth.users(id) select uid from sample;
+insert into users(id,name,login_id,role,branch_id) select uid,'Student '||i,'sample'||i,'student',${id(1)} from sample;
+insert into student_profiles(user_id,batch_id,grade) select uid,${lessonBatch},1 from sample;`);
+await as(3);
+const bulkGrade = () =>
+  db.query(
+    `select promote_batch(${lessonBatch},current_date,(select jsonb_object_agg(id::text,1) from users where login_id like 'sample%')) as event`,
+  );
+const bulkEvent = (await bulkGrade()).rows[0].event;
+await count("belt_history where event_id='" + bulkEvent + "'", 500);
+await assert.rejects(bulkGrade());
+await reverseStep(bulkEvent);
+await count(
+  "belt_history where reversed and event_id='" + bulkEvent + "'",
+  500,
+);
+console.log("500-student promotion, stale retry and rollback passed");
 await db.close();

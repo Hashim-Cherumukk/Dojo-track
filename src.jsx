@@ -1708,26 +1708,7 @@ function App({ id, db, exit, reload, commit }) {
                 )}
               </OnDemand>
             ) : modal.title === "Promote students" ? (
-              <OnDemand
-                resource={"promotion/" + (modal.x.id || "all")}
-                load={(signal) =>
-                  readMarks(
-                    (q) =>
-                      modal.x.batch
-                        ? q.eq("student_id", modal.x.id)
-                        : modal.x.id
-                          ? q.eq("batch_id", modal.x.id)
-                          : q,
-                    signal,
-                  )
-                }
-              >
-                {(attendance) => (
-                  <Promotion
-                    {...{ x: modal.x, students, batches, u, attendance, save }}
-                  />
-                )}
-              </OnDemand>
+              <Promotion {...{ x: modal.x, students, batches, u, save }} />
             ) : modal === "Bulk admission" ? (
               <Bulk {...{ branches, batches, db, r, save }} />
             ) : modal === "Reports" ? (

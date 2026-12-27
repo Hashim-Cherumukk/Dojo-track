@@ -2,7 +2,8 @@ import { useConfirm } from "./Confirm";
 import { DeleteControl, Crop } from "./controls";
 import React, { useState, useEffect, useRef } from "react";
 import { Camera, Medal, ArrowRight, FileDown, Printer, X } from "lucide-react";
-import { client, record } from "./api";
+import { useQuery } from "./OnDemand";
+import { client, record, readMarks } from "./api";
 import { belts, rate, today, counted } from "./data";
 import "./training.css";
 
@@ -428,17 +429,44 @@ export function StudentCard({ x, u, db, edit, save, Calendar, open }) {
     </>
   );
 }
-export function Promotion({ x, students, batches, u, attendance, save }) {
+export function Promotion({ x, students, batches, u, save }) {
   const [batch, B] = useState(x?.batch || x?.id || batches[0]?.id),
     [day, D] = useState(today),
+    [target, setTarget] = useState(0),
     [skip, S] = useState([]),
     [review, R] = useState(false);
   const roster = students.filter(
     (s) => s.batch === batch && s.id !== u.id && (!x?.batch || s.id === x.id),
   );
+  const ids = roster.map((s) => s.id);
+  const { pending, data } = useQuery(
+    ids.length ? JSON.stringify(ids) : null,
+    async (signal) => {
+      const byStudent = new Map();
+      for (let start = 0; start < ids.length; start += 80) {
+        const rows = await readMarks(
+          (q) => q.in("student_id", ids.slice(start, start + 80)),
+          signal,
+        );
+        for (const row of rows) {
+          if (!byStudent.has(row.student)) byStudent.set(row.student, []);
+          byStudent.get(row.student).push(row);
+        }
+      }
+      return byStudent;
+    },
+  );
+  const summaries = React.useMemo(
+    () => new Map(roster.map((s) => [s.id, stats(s, data?.get(s.id) || [])])),
+    [data, students, batch],
+  );
   const valid = (s) =>
-    s.grade && s.grade < 19 && day >= s.joined && (!s.graded || day > s.graded);
-  const selected = roster.filter((s) => valid(s) && !skip.includes(s.id));
+    s.grade &&
+    s.grade < (target || 19) &&
+    day >= s.joined &&
+    (!s.graded || day >= s.graded);
+  const excluded = new Set(skip);
+  const selected = roster.filter((s) => valid(s) && !excluded.has(s.id));
   return (
     <div className="grading">
       {!review ? (
@@ -450,6 +478,7 @@ export function Promotion({ x, students, batches, u, attendance, save }) {
               disabled={!!x?.batch}
               onChange={(e) => {
                 B(e.target.value);
+                setTarget(0);
                 S([]);
               }}
             >
@@ -460,6 +489,25 @@ export function Promotion({ x, students, batches, u, attendance, save }) {
               ))}
             </select>
           </label>
+          <label>
+            Promote to
+            <select
+              value={target}
+              onChange={(e) => setTarget(Number(e.target.value))}
+            >
+              <option value={0}>Next grade (default)</option>
+              {grades.slice(1).map((g) => (
+                <option
+                  key={g.id}
+                  value={g.id}
+                  disabled={!roster.some((s) => s.grade && s.grade < g.id)}
+                >
+                  {g.name}
+                </option>
+              ))}
+            </select>
+          </label>
+          {target > 0 && <p>Only students below this grade can be selected.</p>}
           <label>
             Grading date
             <input
@@ -488,7 +536,7 @@ export function Promotion({ x, students, batches, u, attendance, save }) {
             <input
               type="checkbox"
               disabled={!valid(s)}
-              checked={selected.includes(s)}
+              checked={!!valid(s) && !excluded.has(s.id)}
               onChange={() =>
                 S(
                   skip.includes(s.id)
@@ -505,7 +553,7 @@ export function Promotion({ x, students, batches, u, attendance, save }) {
               {valid(s) ? (
                 <>
                   <ArrowRight size={14} />
-                  <Grade value={s.grade + 1} />
+                  <Grade value={target || s.grade + 1} />
                 </>
               ) : (
                 <small>
@@ -513,19 +561,22 @@ export function Promotion({ x, students, batches, u, attendance, save }) {
                     ? "Confirm grade first"
                     : s.grade === 19
                       ? "Highest grade"
-                      : "Check date"}
+                      : target && s.grade >= target
+                        ? "Already at or above target"
+                        : "Check date"}
                 </small>
               )}
             </div>
-            <p>{stats(s, attendance)}</p>
+            {!pending && <p>{summaries.get(s.id)}</p>}
           </div>
         </label>
       ))}
+      {pending}
       {!roster.length && <p>No students in this batch.</p>}
       {review && <button onClick={() => R(false)}>Back to selection</button>}
       <button
         className="primary"
-        disabled={!selected.length || !day || day > today}
+        disabled={!!pending || !selected.length || !day || day > today}
         onClick={() =>
           review
             ? save("Promotions recorded", () =>
@@ -533,7 +584,10 @@ export function Promotion({ x, students, batches, u, attendance, save }) {
                   class_id: batch,
                   grading_date: day,
                   selection: Object.fromEntries(
-                    selected.map((s) => [s.id, s.grade]),
+                    selected.map((s) => [
+                      s.id,
+                      target ? { from: s.grade, to: target } : s.grade,
+                    ]),
                   ),
                 }),
               )

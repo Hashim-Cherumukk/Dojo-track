@@ -587,7 +587,14 @@ try {
         await p.click("button[title=Close]");
       }
       await p.getByText("Promote batch").click();
-      await p.getByText("8th Kyu · Yellow").waitFor();
+      await p.locator(".promotion").getByText("8th Kyu · Yellow").waitFor();
+      await p.getByLabel("Promote to").selectOption("5");
+      await p
+        .locator(".promotion")
+        .filter({ hasText: "9th Kyu" })
+        .getByText("5th Kyu · Green")
+        .waitFor();
+      await p.getByLabel("Promote to").selectOption("0");
       await p.getByText(/Review ·/).click();
       await p.getByText(/Confirm ·/).click();
       await p.getByText("Promotions recorded").waitFor();
