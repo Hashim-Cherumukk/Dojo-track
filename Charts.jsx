@@ -328,7 +328,7 @@ export function Line({
               </defs>
               {active.map(
                 (l) =>
-                  l.data.length > 0 && (
+                  l.data.length > 1 && (
                     <g key={l.id}>
                       {!groups && (
                         <path
@@ -376,7 +376,13 @@ export function Line({
             })}
             {focus && (
               <>
-                <i className="guide" style={{ left: x(focus) / 10 + "%" }} />
+                {dates.length > 1 && (
+                  <span
+                    aria-hidden="true"
+                    className="guide"
+                    style={{ left: x(focus) / 10 + "%" }}
+                  />
+                )}
                 <div
                   className="readout"
                   style={x(focus) > 500 ? { left: 0 } : { right: 0 }}

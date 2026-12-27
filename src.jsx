@@ -1,3 +1,4 @@
+import { ConfirmProvider, useConfirm, discard } from "./Confirm";
 import { Classes, Today, upcoming, sessionsFor, rpc } from "./Classes";
 import { Settings } from "./Settings";
 import { Activity, OnDemand, useQuery } from "./OnDemand";
@@ -274,7 +275,7 @@ function Recovery({ back }) {
           password: form.get("password"),
         });
         if (error) throw error;
-        await auth.signOut();
+        await auth.signOut({ scope: "local" });
       }
       next(step + 1);
     } catch (e) {
@@ -587,7 +588,11 @@ function Portal() {
         <PageLoad page="Dashboard" />
       </article>
     );
-  return <App key={id} {...{ id, db, exit, reload, commit }} />;
+  return (
+    <ConfirmProvider key={id}>
+      <App {...{ id, db, exit, reload, commit }} />
+    </ConfirmProvider>
+  );
 }
 function ProfilePanel({ user, db, save, open }) {
   const [editing, setEditing] = useState(false);
@@ -681,13 +686,9 @@ function App({ id, db, exit, reload, commit }) {
     window.addEventListener("beforeunload", warn);
     return () => window.removeEventListener("beforeunload", warn);
   }, []);
-  function go(p) {
-    if (
-      page !== p &&
-      dirty.current &&
-      !confirm("Discard unsaved attendance changes?")
-    )
-      return;
+  const ask = useConfirm();
+  async function go(p) {
+    if (page !== p && dirty.current && !(await discard(ask))) return;
     if (page !== p) dirty.current = false;
     fail("");
     pageTo(p);
@@ -1213,7 +1214,8 @@ function App({ id, db, exit, reload, commit }) {
       case "History":
         return (
           <ClassHistory
-            {...{ batches, masters }}
+            busy={saving}
+            {...{ batches, masters, save }}
             revision={db.revision}
             start={(c) => {
               go("Attendance");
@@ -1586,7 +1588,8 @@ function App({ id, db, exit, reload, commit }) {
             {modal === "Sign out?" ? (
               <>
                 <p className="my-5">
-                  Are you sure you want to sign out of DojoTrack?
+                  Sign out of DojoTrack on this device?
+                  {dirty.current && " Unsaved attendance changes will be lost."}
                 </p>
                 <div className="tools">
                   <button autoFocus onClick={() => M("")}>
@@ -1921,7 +1924,8 @@ function Editor({
       </select>
     </label>
   );
-  function submit(e) {
+  const ask = useConfirm();
+  async function submit(e) {
     e.preventDefault();
     if (e.target.dataset.photo)
       return E("Finish cropping or cancel the photo before saving.");
@@ -1964,14 +1968,15 @@ function Editor({
           )
           .join("\n");
         if (
-          !confirm(
+          !(await ask(
+            "Move students to " + v.name + "?",
+            "These students will leave their current batch. Attendance and grades will be kept.\n\n" +
+              summary,
             "Move " +
               selected.length +
-              " student(s) to " +
-              v.name +
-              "? They will leave their current batch. Attendance and grades will be kept.\n\n" +
-              summary,
-          )
+              " student" +
+              (selected.length === 1 ? "" : "s"),
+          ))
         )
           return;
       }

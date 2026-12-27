@@ -1,7 +1,7 @@
 import React, { useState } from "react";
 import { today, iso, counted, belts, rate } from "./data";
 import { grades, Reports } from "./training";
-import { rpc, HistoryDetails, label } from "./Classes";
+import { rpc, HistoryDetails, useDeleteClass } from "./Classes";
 import { readMarks } from "./api";
 import { OnDemand, useQuery } from "./OnDemand";
 import {
@@ -17,7 +17,16 @@ import {
   dayName,
   dateOf,
 } from "./Charts";
-import { Printer, CalendarDays, List } from "lucide-react";
+import {
+  Printer,
+  CalendarDays,
+  List,
+  Trash2,
+  Pencil,
+  ChevronDown,
+  ClipboardCheck,
+  RotateCcw,
+} from "lucide-react";
 
 const find = (items, id) => items.find((x) => x.id === id)?.name || "—";
 function Loading() {
@@ -356,7 +365,115 @@ export function Insights({
     </>
   );
 }
-export function ClassHistory({ batches, masters, revision, start }) {
+function ClassEntry({ c, batches, masters, start, remove, busy }) {
+  const title = find(batches, c.batch_id),
+    date = dateOf(c.day);
+  const count = c.present + c.absent + c.excused;
+  const state = c.cancelled
+    ? "Cancelled"
+    : c.completed
+      ? "Completed"
+      : new Date(c.day + "T" + c.starts) > new Date()
+        ? "Upcoming"
+        : "Pending";
+  const [expanded, expand] = useState(false);
+  return (
+    <section className="classEntry">
+      <div className="logTitle">
+        <time dateTime={c.day} title={dayName(c.day)}>
+          <strong>{date.getDate()}</strong>
+          {date.toLocaleDateString("en", { month: "short" })}
+        </time>
+        <div>
+          <h3>{title}</h3>
+          <small>
+            {date.toLocaleDateString("en", {
+              weekday: "short",
+              year: "numeric",
+            })}{" "}
+            · {c.starts.slice(0, 5)} · {c.origin ? "Scheduled" : "Extra"}
+            {c.optional ? " · Optional" : ""}
+          </small>
+        </div>
+        <span className={"sessionState " + state}>{state}</span>
+      </div>
+      {finished(c) && (
+        <div className="logMarks">
+          <div className="between">
+            <span>
+              {c.present} present · {c.absent} absent · {c.excused} excused
+            </span>
+            <b>{pct(c)}</b>
+          </div>
+          <div className="logBar" aria-hidden="true">
+            {[c.present, c.absent, c.excused].map((n, i) => (
+              <span key={i} style={{ width: (n * 100) / (count || 1) + "%" }} />
+            ))}
+          </div>
+        </div>
+      )}
+      <div className="logButtons">
+        <button
+          disabled={busy}
+          onClick={() => start({ ...c, edit: !!c.cancelled })}
+        >
+          {c.cancelled ? (
+            <>
+              <RotateCcw />
+              Restore
+            </>
+          ) : (
+            <>
+              <ClipboardCheck />
+              Attendance
+            </>
+          )}
+        </button>
+        <button disabled={busy} onClick={() => start({ ...c, edit: true })}>
+          <Pencil />
+          Edit
+        </button>
+        <button disabled={busy} className="logDelete" onClick={() => remove(c)}>
+          <Trash2 />
+          Delete
+        </button>
+        <button
+          aria-label="Class details"
+          aria-expanded={expanded}
+          onClick={() => expand(!expanded)}
+        >
+          <ChevronDown />
+        </button>
+      </div>
+      {expanded && (
+        <div className="logDetails">
+          <p>
+            {dayName(c.day)} ·{" "}
+            {c.conductor
+              ? "Conducted by " + find(masters, c.conductor)
+              : "No instructor recorded"}
+          </p>
+          {c.optional && (
+            <p>Only present marks count toward optional attendance.</p>
+          )}
+          {c.completed && <HistoryDetails c={c} />}
+        </div>
+      )}
+    </section>
+  );
+}
+
+export function ClassHistory({
+  batches,
+  masters,
+  revision,
+  start,
+  save,
+  busy,
+}) {
+  const remove = useDeleteClass(save, batches);
+  const [compare, toggle] = useState(false);
+
   const period = usePeriod(),
     [team, B] = useState(""),
     [type, T] = useState(""),
@@ -364,6 +481,12 @@ export function ClassHistory({ batches, masters, revision, start }) {
     [day, D] = useState(""),
     [month, M] = useState(today.slice(0, 7));
   const groups = batches.filter((x) => !team || team === x.id);
+  React.useEffect(() => {
+    if (period.valid) {
+      M(period.to.slice(0, 7));
+      D("");
+    }
+  }, [period.from, period.to, team, type]);
   return (
     <>
       <Filters period={period}>
@@ -377,18 +500,26 @@ export function ClassHistory({ batches, masters, revision, start }) {
           }))}
         />
       </Filters>
-      <select
-        aria-label="Batch"
-        value={team}
-        onChange={(e) => B(e.target.value)}
-      >
-        <option value="">All batches</option>
-        {batches.map((x) => (
-          <option key={x.id} value={x.id}>
-            {x.name}
-          </option>
-        ))}
-      </select>
+      <div className="historyScope">
+        {" "}
+        <select
+          aria-label="Batch"
+          value={team}
+          onChange={(e) => B(e.target.value)}
+        >
+          <option value="">All batches</option>
+          {batches.map((x) => (
+            <option key={x.id} value={x.id}>
+              {x.name}
+            </option>
+          ))}
+        </select>
+        {groups.length > 1 && (
+          <button aria-pressed={compare} onClick={() => toggle(!compare)}>
+            {compare ? "Overall" : "Compare batches"}
+          </button>
+        )}
+      </div>
       <PeriodActivity {...{ period, team, revision }}>
         {({ current, previous }) => {
           const match = (c) =>
@@ -410,128 +541,121 @@ export function ClassHistory({ batches, masters, revision, start }) {
             .reverse();
           return (
             <>
-              <Line {...{ rows, prior }} />
-              {groups.length > 1 && (
-                <Line
-                  title="Batch comparison"
-                  groups={groups}
-                  groupBy="batch_id"
-                  rows={rows}
-                />
+              <div className="historyOverview">
+                {compare && groups.length > 1 ? (
+                  <Line
+                    title="Batch comparison"
+                    groups={groups}
+                    groupBy="batch_id"
+                    rows={rows}
+                  />
+                ) : (
+                  <Line {...{ rows, prior }} />
+                )}
+                <div className="historyTotals">
+                  {[
+                    ["Completed", rows.length],
+                    ["Extra", rows.filter((x) => !x.origin).length],
+                    ["Cancelled", items.filter((x) => x.cancelled).length],
+                  ].map(([k, n]) => (
+                    <div key={k}>
+                      <b>{n}</b>
+                      <span>{k}</span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+              <div className="between logHeading">
+                <h2>
+                  Class history <small>{list.length}</small>
+                </h2>
+                <button
+                  aria-pressed={calendar}
+                  onClick={() => {
+                    C(!calendar);
+                    D("");
+                    M(period.to.slice(0, 7));
+                  }}
+                >
+                  {calendar ? (
+                    <>
+                      <List />
+                      List
+                    </>
+                  ) : (
+                    <>
+                      <CalendarDays />
+                      Calendar
+                    </>
+                  )}
+                </button>
+              </div>
+              {calendar && (
+                <section className="historyCalendar">
+                  <input
+                    aria-label="Month"
+                    type="month"
+                    value={month}
+                    min={period.from.slice(0, 7)}
+                    max={period.to.slice(0, 7)}
+                    onChange={(e) => {
+                      M(e.target.value);
+                      D("");
+                    }}
+                  />
+                  {month && (
+                    <div className="calendar">
+                      {"Mon Tue Wed Thu Fri Sat Sun".split(" ").map((k) => (
+                        <b key={k}>{k}</b>
+                      ))}
+                      {Array.from(
+                        {
+                          length: new Date(
+                            +month.slice(0, 4),
+                            +month.slice(5),
+                            0,
+                          ).getDate(),
+                        },
+                        (_, i) => {
+                          const date =
+                            month + "-" + String(i + 1).padStart(2, "0");
+                          return (
+                            <button
+                              className={date === day ? "chosen" : ""}
+                              key={i}
+                              style={{
+                                gridColumn:
+                                  i === 0
+                                    ? ((dateOf(date).getDay() + 6) % 7) + 1
+                                    : undefined,
+                              }}
+                              disabled={!items.some((x) => x.day === date)}
+                              onClick={() => D(day === date ? "" : date)}
+                            >
+                              {i + 1}
+                            </button>
+                          );
+                        },
+                      )}
+                    </div>
+                  )}
+                </section>
               )}
-              <div className="numbers historyNumbers">
-                {[
-                  ["Completed", rows.length],
-                  ["Extra", rows.filter((x) => !x.origin).length],
-                  ["Cancelled", items.filter((x) => x.cancelled).length],
-                ].map(([k, n]) => (
-                  <div key={k}>
-                    <small>{k}</small>
-                    <strong>{n}</strong>
-                  </div>
+              {!list.length && (
+                <section className="emptyLog">
+                  <CalendarDays />
+                  <h3>No classes here yet</h3>
+                  <p>Choose another batch or date range to see more classes.</p>
+                </section>
+              )}
+              <div className="historyFeed">
+                {list.map((c) => (
+                  <ClassEntry
+                    key={c.id}
+                    {...{ c, batches, masters, start, remove, busy }}
+                  />
                 ))}
               </div>
-              <section>
-                <div className="between">
-                  <h2>Class history</h2>
-                  <button
-                    onClick={() => {
-                      C(!calendar);
-                      D("");
-                      M(period.to.slice(0, 7));
-                    }}
-                  >
-                    {calendar ? (
-                      <>
-                        <List />
-                        List
-                      </>
-                    ) : (
-                      <>
-                        <CalendarDays />
-                        Calendar
-                      </>
-                    )}
-                  </button>
-                </div>
-                {calendar && (
-                  <>
-                    <input
-                      aria-label="Month"
-                      type="month"
-                      value={month}
-                      min={period.from.slice(0, 7)}
-                      max={period.to.slice(0, 7)}
-                      onChange={(e) => {
-                        M(e.target.value);
-                        D("");
-                      }}
-                    />
-                    {month && (
-                      <div className="calendar">
-                        {"Mon Tue Wed Thu Fri Sat Sun".split(" ").map((k) => (
-                          <b key={k}>{k}</b>
-                        ))}
-                        {Array.from(
-                          {
-                            length: new Date(
-                              +month.slice(0, 4),
-                              +month.slice(5),
-                              0,
-                            ).getDate(),
-                          },
-                          (_, i) => {
-                            const date =
-                              month + "-" + String(i + 1).padStart(2, "0");
-                            return (
-                              <button
-                                className={date === day ? "chosen" : ""}
-                                key={i}
-                                style={{
-                                  gridColumn:
-                                    i === 0
-                                      ? ((dateOf(date).getDay() + 6) % 7) + 1
-                                      : undefined,
-                                }}
-                                disabled={!items.some((x) => x.day === date)}
-                                onClick={() => D(day === date ? "" : date)}
-                              >
-                                {i + 1}
-                              </button>
-                            );
-                          },
-                        )}
-                      </div>
-                    )}
-                  </>
-                )}
-                {!list.length && <p>No sessions in this selection.</p>}
-                {list.map((c) => (
-                  <details className="lessonLog" key={c.id}>
-                    <summary>
-                      <b>
-                        {find(batches, c.batch_id)} · {dayName(c.day)}
-                      </b>
-                      <small>{label(c)}</small>
-                      {finished(c) && (
-                        <span>
-                          {c.present} present · {pct(c)}
-                        </span>
-                      )}
-                    </summary>
-                    <p>Conducted by {find(masters, c.conductor)}</p>
-                    <div className="tools">
-                      <button className="primary" onClick={() => start(c)}>
-                        Open class
-                      </button>
-                      <button onClick={() => start({ ...c, edit: true })}>
-                        Manage class
-                      </button>
-                    </div>
-                    <HistoryDetails c={c} />
-                  </details>
-                ))}
-              </section>
             </>
           );
         }}

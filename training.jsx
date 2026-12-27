@@ -1,3 +1,4 @@
+import { useConfirm } from "./Confirm";
 import { DeleteControl, Crop } from "./controls";
 import React, { useState, useEffect, useRef } from "react";
 import { Camera, Medal, ArrowRight, FileDown, Printer, X } from "lucide-react";
@@ -109,6 +110,7 @@ export function Avatar({ x, refresh = 0 }) {
   );
 }
 export function Photo({ x, onPick, save, hideAvatar = false }) {
+  const ask = useConfirm();
   const [bitmap, load] = useState(null);
   const picker = useRef();
   useEffect(() => () => bitmap?.close(), [bitmap]);
@@ -182,8 +184,17 @@ export function Photo({ x, onPick, save, hideAvatar = false }) {
         {!bitmap && (preview || (x && preview === undefined)) && (
           <button
             type="button"
-            onClick={() => {
-              if (onPick || confirm("Remove this photo?")) change(null);
+            onClick={async () => {
+              if (
+                onPick ||
+                (await ask(
+                  "Remove profile photo?",
+                  "Initials will replace the current picture.",
+                  "Remove photo",
+                  { danger: true },
+                ))
+              )
+                change(null);
             }}
           >
             Remove
@@ -235,6 +246,7 @@ function stats(s, marks) {
   ].join(" · ");
 }
 export function History({ x, db, save, admin = false }) {
+  const ask = useConfirm();
   const items = db.history.filter((h) => h.student_id === x.id);
   return (
     <div className="timeline">
@@ -271,13 +283,16 @@ export function History({ x, db, save, admin = false }) {
             x.grade === h.grade &&
             x.graded === h.graded_on && (
               <button
-                onClick={() => {
+                onClick={async () => {
                   const n = h.groupSize;
                   if (
-                    confirm(
+                    await ask(
+                      "Reverse grading?",
                       "Reverse this entire grading for " +
                         n +
                         " student(s)? The correction will stay in history.",
+                      "Reverse grading",
+                      { danger: true },
                     )
                   )
                     save("Grading reversed", () =>
@@ -295,11 +310,27 @@ export function History({ x, db, save, admin = false }) {
   );
 }
 export function StudentCard({ x, u, db, edit, save, Calendar, open }) {
+  const ask = useConfirm();
   const [initial, I] = useState("");
   const admin = u.role < 2,
     approved = x.role === 2;
-  const action = (operation) => {
-    if (confirm(operation + " · " + x.name + "?"))
+  const action = async (operation) => {
+    const detail = {
+      "Approve Master":
+        x.name +
+        " will receive Master permissions. Their training record will be retained.",
+      Archive:
+        x.name +
+        " will lose access until restored. Their records will be kept.",
+      Restore: x.name + " will regain access to their account.",
+      "Confirm grade":
+        x.name + " will be assigned " + grades[Number(initial) - 1]?.name + ".",
+    };
+    if (
+      await ask(operation + "?", detail[operation], operation, {
+        danger: operation === "Archive",
+      })
+    )
       save(operation + " completed", () =>
         rpc("student_action", {
           target: x.id,

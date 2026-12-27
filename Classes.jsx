@@ -1,3 +1,4 @@
+import { useConfirm, discard } from "./Confirm";
 import React, { useState } from "react";
 import { client, list, readMarks } from "./api";
 import { days, today, iso, offset, rate } from "./data";
@@ -137,50 +138,36 @@ function Sheet({ title, close, children, problem }) {
     </dialog>
   );
 }
-function SessionForm({ c, batches, save, done, close, busy }) {
-  const [remove, R] = useState(false);
-  if (remove)
-    return (
-      <form
-        onSubmit={(e) => {
-          e.preventDefault();
-          save("Class deleted", async () => {
-            await rpc("delete_class", {
-              session_key: c.id,
-              revision: c.version,
-              confirmation: new FormData(e.currentTarget).get("confirmation"),
-            });
-            done(c.batch_id, c.day);
-          });
-        }}
-      >
-        <b>
-          {batches.find((b) => b.id === c.batch_id)?.name} · {c.day} ·{" "}
-          {c.starts.slice(0, 5)}
-        </b>
-        <p>
-          This permanently deletes this session, its attendance, corrections and
-          linked notice. The recurring schedule stays in place. Cancel the class
-          instead to preserve its records.
-        </p>
-        <label>
-          Type DELETE to confirm
-          <input
-            name="confirmation"
-            pattern="DELETE"
-            required
-            autoComplete="off"
-          />
-        </label>
-        <button className="primary" disabled={busy}>
-          Delete permanently
-        </button>
-        <button type="button" onClick={() => R(false)}>
-          Back
-        </button>
-      </form>
+export function useDeleteClass(save, batches) {
+  const ask = useConfirm();
+  return async (c) => {
+    const title =
+      (batches.find((b) => b.id === c.batch_id)?.name || "Class") +
+      " · " +
+      c.day +
+      " · " +
+      c.starts.slice(0, 5);
+    const yes = await ask(
+      "Delete class?",
+      title +
+        "\n\nPermanently delete this session, its attendance, corrections and linked notice. The recurring schedule stays in place. To keep the records, cancel the class instead.",
+      "Delete class",
+      { danger: true, typed: true },
     );
-  function submit(e) {
+    if (!yes) return false;
+    return save("Class deleted", async () => {
+      await rpc("delete_class", {
+        session_key: c.id,
+        revision: c.version,
+        confirmation: "DELETE",
+      });
+    });
+  };
+}
+function SessionForm({ c, batches, save, done, close, busy }) {
+  const ask = useConfirm();
+  const deleteClass = useDeleteClass(save, batches);
+  async function submit(e) {
     e.preventDefault();
     const form = new FormData(e.currentTarget),
       action = e.nativeEvent.submitter?.value,
@@ -188,9 +175,12 @@ function SessionForm({ c, batches, save, done, close, busy }) {
       now = action === "now";
     if (
       cancel &&
-      !window.confirm(
-        "Cancel this class? Its marks will be preserved and excluded from attendance.",
-      )
+      !(await ask(
+        "Cancel this class?",
+        "Attendance will be excluded from statistics. You can restore the class and its marks later.",
+        "Cancel class",
+        { danger: true },
+      ))
     )
       return;
     const target = form.get("target") || c.batch_id,
@@ -293,7 +283,14 @@ function SessionForm({ c, batches, save, done, close, busy }) {
         </button>
       )}
       {c.id && (
-        <button type="button" className="dangerBtn" onClick={() => R(true)}>
+        <button
+          type="button"
+          className="dangerBtn"
+          disabled={busy}
+          onClick={async () => {
+            if (await deleteClass(c)) done(c.batch_id, c.day);
+          }}
+        >
           <Trash2 />
           Delete class
         </button>
@@ -332,10 +329,9 @@ export function Classes({
     [refresh, R] = useState(0),
     [search, Q] = useState("");
   const b = batches.find((x) => x.id === batch);
+  const ask = useConfirm();
   function safe() {
-    return (
-      !dirty.current || window.confirm("Discard unsaved attendance changes?")
-    );
+    return !dirty.current || discard(ask);
   }
   function choose(target, day, id) {
     localStorage.setItem(storageKey, target);
@@ -348,11 +344,11 @@ export function Classes({
     dirty.current = false;
     resetError();
   }
-  function change(target, day, id) {
-    if (safe()) choose(target, day, id);
+  async function change(target, day, id) {
+    if (await safe()) choose(target, day, id);
   }
-  function open(next) {
-    if (safe()) {
+  async function open(next) {
+    if (await safe()) {
       dirty.current = false;
       resetError();
       M(next);
@@ -596,17 +592,32 @@ function Manage({ b, students, batches, save, close, revision }) {
       close();
     });
   }
-  function move(s, remove) {
-    if (
-      !confirm(
-        remove
-          ? "Remove " +
-              s.name +
-              " from this batch? Their account and records will remain."
-          : "Move " + s.name + " to " + b.name + "?",
-      )
-    )
-      return;
+  const ask = useConfirm();
+  async function move(s, remove) {
+    const ok = remove
+      ? await ask(
+          "Remove student?",
+          s.name +
+            " will leave " +
+            b.name +
+            ". Their account, grades and attendance will be kept.",
+          "Remove student",
+          { danger: true },
+        )
+      : await ask(
+          "Add student?",
+          s.name +
+            " will join " +
+            b.name +
+            "." +
+            (s.batch
+              ? " They will leave " +
+                batches.find((x) => x.id === s.batch)?.name +
+                "."
+              : ""),
+          "Add student",
+        );
+    if (!ok) return;
     save("Roster updated", () =>
       rpc("change_roster", {
         student: s.id,

@@ -111,16 +111,31 @@ try {
     let promoted = false,
       saved = false,
       changed = false;
-    await p.route("https://dojo-test.supabase.co/**", async (route) => {
+    const logouts = [],
+      deletions = [],
+      nativeDialogs = [];
+    p.on("dialog", (d) => {
+      nativeDialogs.push(d.type());
+      d.dismiss();
+    });
+    const mockServer = async (route) => {
+      const page = route.request().frame().page();
+      const accountToken = page === p ? token : token.slice(0, -4) + "YmJi";
+
       const req = route.request(),
         path = new URL(req.url()).pathname.split("/").pop();
       if (req.method() === "GET" && path in tables)
         reads.push(new URL(req.url()));
       if (path === "logout")
+        logouts.push(new URL(req.url()).searchParams.get("scope"));
+      if (path === "logout")
         await new Promise((resolve) => setTimeout(resolve, 500));
       let json =
         path === "accounts"
-          ? { access_token: token, refresh_token: "fake" }
+          ? {
+              access_token: accountToken,
+              refresh_token: page === p ? "fake" : "second",
+            }
           : path === "user"
             ? user
             : tables[path] || {};
@@ -166,23 +181,30 @@ try {
           user,
         };
       if (path === "user" && req.method() === "PUT") changed = true;
+      if (path === "delete_class") deletions.push(req.postDataJSON());
       if (path === "training_activity")
         json = {
-          sessions: Array.from({ length: 20 }, (_, i) => ({
-            id: "x" + i,
-            day: new Date(Date.now() - (19 - i) * 86400000)
-              .toISOString()
-              .slice(0, 10),
-            branch_id: "b",
-            batch_id: "c",
-            starts: "10:00",
-            origin: null,
-            completed: true,
-            conductor: "m",
-            present: 5 + (i % 7),
-            absent: 2,
-            excused: i % 3,
-          })),
+          sessions: Array.from(
+            { length: role === "main_admin" ? 1 : 20 },
+            (_, i) => ({
+              id: "x" + i,
+              version: 1,
+              day: new Date(
+                Date.now() - (role === "main_admin" ? 0 : 19 - i) * 86400000,
+              )
+                .toISOString()
+                .slice(0, 10),
+              branch_id: "b",
+              batch_id: "c",
+              starts: "10:00",
+              origin: null,
+              completed: true,
+              conductor: "m",
+              present: 5 + (i % 7),
+              absent: 2,
+              excused: i % 3,
+            }),
+          ),
           risk: [],
         };
       if (path === "schedule_extra") {
@@ -210,7 +232,8 @@ try {
           "content-range": "0-0/" + (json.length || 0),
         },
       });
-    });
+    };
+    await p.route("https://dojo-test.supabase.co/**", mockServer);
     await p.route("http://127.0.0.1:4199/", async (route) => {
       const response = await route.fetch();
       const csp = JSON.parse(
@@ -466,6 +489,12 @@ try {
       assert(saved);
       await p.getByLabel("Manage batch", { exact: true }).click();
       await p.getByText("Save schedule").waitFor();
+      await p.locator(".rosterList button").first().click();
+      await p.getByRole("alertdialog").waitFor();
+      await p.waitForTimeout(220);
+      await p.screenshot({ path: "/tmp/remove-student.png" });
+      await p.locator(".decision").getByText("Cancel").click();
+      await p.locator(".rosterList").waitFor();
       await p.getByText("Back", { exact: true }).click();
       await p.getByText("Quick Class", { exact: true }).click();
       assert(await p.locator("input[name=optional]").isChecked());
@@ -480,7 +509,27 @@ try {
       await p.waitForTimeout(500);
       await p.screenshot({ path: "/tmp/quick.png" });
       await p.click("footer [title=History]");
-      await p.getByText("Class history", { exact: true }).waitFor();
+      await p.locator(".logHeading").waitFor();
+      await p.waitForTimeout(350);
+      await p.screenshot({ path: "/tmp/history-mobile.png" });
+      await p.locator(".linePlot").first().hover();
+      assert.equal(
+        await p
+          .locator(".guide")
+          .first()
+          .evaluate((el) => el.getBoundingClientRect().width),
+        1,
+      );
+      await p.locator(".logDelete").first().click();
+      assert(await p.locator(".decision .primary").isDisabled());
+      await p.locator(".decision input").fill("DELETE");
+      await p.locator(".decision .primary").click();
+      await p.getByText("Class deleted", { exact: true }).waitFor();
+      assert.deepEqual(deletions, [
+        { session_key: "x19", revision: 1, confirmation: "DELETE" },
+      ]);
+      await p.locator(".logHeading").waitFor();
+
       await p.getByText("Calendar", { exact: true }).click();
       await p.locator(".calendar").waitFor();
       await p.screenshot({ path: "/tmp/class-history.png" });
@@ -556,8 +605,9 @@ try {
       await p.getByText("Add existing students · 0").click();
       assert.equal(await p.locator(".matches label").count(), 1);
       await p.locator(".matches input").check();
-      p.once("dialog", (d) => d.dismiss());
+
       await p.getByText("Create Batch", { exact: true }).click();
+      await p.locator(".decision").getByText("Cancel").click();
       await p.getByText("Add existing students · 1").click();
       await p.locator(".matches input").uncheck();
       await p.getByText("Add existing students · 0").click();
@@ -583,6 +633,8 @@ try {
       await p.screenshot({ path: "/tmp/admin-new.png" });
       await p.locator(".linePlot").first().hover();
       await p.locator(".readout").first().waitFor();
+      assert.equal(await p.locator(".guide").count(), 0);
+      await p.screenshot({ path: "/tmp/one-point.png" });
 
       assert.equal(await chart.locator(".beltSwatch").count(), 12);
       assert.equal(
@@ -635,12 +687,29 @@ try {
     }
     if (role === "main_admin") {
       await p.setViewportSize({ width: 1300, height: 930 });
+      const second = await browser.newPage({ serviceWorkers: "block" });
+      await second.route("https://dojo-test.supabase.co/**", mockServer);
+      await second.goto("http://127.0.0.1:4199/");
+      await second.fill("[name=username]", "username");
+      await second.fill("[name=password]", "password");
+      await second.click("button.primary");
+      await second
+        .getByRole("heading", { name: "Dashboard", exact: true })
+        .waitFor();
+      assert.equal(await p.locator("article h1").innerText(), "Analytics");
       await p.click('aside [title="Sign out"]');
       await p.locator('[role="dialog"] .primary').click();
       await p.getByText("Signing out…").waitFor();
       assert.equal(await p.locator("article h1").count(), 0);
       await p.getByText("Welcome back").waitFor();
+      assert(logouts.length > 0 && logouts.every((scope) => scope === "local"));
+      await second.reload();
+      await second
+        .getByRole("heading", { name: "Dashboard", exact: true })
+        .waitFor();
+      await second.close();
     }
+    assert.deepEqual(nativeDialogs, []);
     console.log(role, "passed");
     await p.close();
   }
