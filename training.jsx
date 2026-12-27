@@ -1,8 +1,10 @@
+import { useConfirm } from "./Confirm";
 import { DeleteControl, Crop } from "./controls";
 import React, { useState, useEffect, useRef } from "react";
 import { Camera, Medal, ArrowRight, FileDown, Printer, X } from "lucide-react";
-import { client, record } from "./api";
-import { belts, rate, today } from "./data";
+import { useQuery } from "./OnDemand";
+import { client, record, readMarks } from "./api";
+import { belts, rate, today, counted } from "./data";
 import "./training.css";
 
 const colour = [
@@ -78,14 +80,21 @@ export function Avatar({ x, refresh = 0 }) {
     const observer = new IntersectionObserver((entries) => {
       if (!entries[0].isIntersecting) return;
       observer.disconnect();
+      const file = x.id + ".webp";
       bucket()
-        .download(x.id + ".webp")
+        .list("", { search: file, limit: 1 })
+        .then(({ data, error }) => {
+          if (!live || (!error && !data?.some((item) => item.name === file)))
+            return { data: null };
+          return bucket().download(file);
+        })
         .then(({ data }) => {
           if (live && data) {
             url = URL.createObjectURL(data);
             set(url);
           }
-        });
+        })
+        .catch(() => {});
     });
     observer.observe(ref.current);
     return () => {
@@ -109,6 +118,7 @@ export function Avatar({ x, refresh = 0 }) {
   );
 }
 export function Photo({ x, onPick, save, hideAvatar = false }) {
+  const ask = useConfirm();
   const [bitmap, load] = useState(null);
   const picker = useRef();
   useEffect(() => () => bitmap?.close(), [bitmap]);
@@ -182,8 +192,17 @@ export function Photo({ x, onPick, save, hideAvatar = false }) {
         {!bitmap && (preview || (x && preview === undefined)) && (
           <button
             type="button"
-            onClick={() => {
-              if (onPick || confirm("Remove this photo?")) change(null);
+            onClick={async () => {
+              if (
+                onPick ||
+                (await ask(
+                  "Remove profile photo?",
+                  "Initials will replace the current picture.",
+                  "Remove photo",
+                  { danger: true },
+                ))
+              )
+                change(null);
             }}
           >
             Remove
@@ -214,10 +233,11 @@ function stats(s, marks) {
   const rows = marks
     .filter(
       (m) =>
+        counted(m) &&
         m.student === s.id &&
         (!s.graded ? m.date >= s.joined : m.date > s.graded),
     )
-    .sort((a, b) => b.date.localeCompare(a.date));
+    .sort((a, b) => (b.date + b.time).localeCompare(a.date + a.time));
   const days = Math.floor(
     (Date.parse(today) - Date.parse(s.graded || s.joined)) / 86400000,
   );
@@ -233,7 +253,8 @@ function stats(s, marks) {
     streak + " consecutive absences",
   ].join(" · ");
 }
-export function History({ x, db, save, admin = false }) {
+export function History({ x, db, save, canUndo = false }) {
+  const ask = useConfirm();
   const items = db.history.filter((h) => h.student_id === x.id);
   return (
     <div className="timeline">
@@ -255,7 +276,7 @@ export function History({ x, db, save, admin = false }) {
           </div>
           <p>
             {[
-              save && h.actor,
+              h.instructors?.length && "Masters · " + h.instructors.join(", "),
               h.branch_name,
               h.batch_name,
               h.reason === "Promotion" && h.attended + " attended",
@@ -263,28 +284,34 @@ export function History({ x, db, save, admin = false }) {
               .filter(Boolean)
               .join(" · ")}
           </p>
-          {admin &&
+          {canUndo &&
             h.groupSize > 0 &&
             !h.reversed &&
             h.reason === "Promotion" &&
             x.grade === h.grade &&
             x.graded === h.graded_on && (
               <button
-                onClick={() => {
+                onClick={async () => {
                   const n = h.groupSize;
                   if (
-                    confirm(
-                      "Reverse this entire grading for " +
+                    await ask(
+                      "Undo promotion?",
+                      "Restore the previous belt and grading date for " +
                         n +
-                        " student(s)? The correction will stay in history.",
+                        (n === 1
+                          ? " student?"
+                          : " students? This undoes the whole group.") +
+                        " Attendance stays unchanged and the correction remains in belt history.",
+                      "Undo promotion",
+                      { danger: true },
                     )
                   )
-                    save("Grading reversed", () =>
+                    save("Promotion undone", () =>
                       rpc("undo_grading", { event: h.event_id }),
                     );
                 }}
               >
-                Reverse grading ({h.groupSize})
+                Undo promotion ({h.groupSize})
               </button>
             )}
         </div>
@@ -294,11 +321,27 @@ export function History({ x, db, save, admin = false }) {
   );
 }
 export function StudentCard({ x, u, db, edit, save, Calendar, open }) {
+  const ask = useConfirm();
   const [initial, I] = useState("");
   const admin = u.role < 2,
     approved = x.role === 2;
-  const action = (operation) => {
-    if (confirm(operation + " · " + x.name + "?"))
+  const action = async (operation) => {
+    const detail = {
+      "Approve Master":
+        x.name +
+        " will receive Master permissions. Their training record will be retained.",
+      Archive:
+        x.name +
+        " will lose access until restored. Their records will be kept.",
+      Restore: x.name + " will regain access to their account.",
+      "Confirm grade":
+        x.name + " will be assigned " + grades[Number(initial) - 1]?.name + ".",
+    };
+    if (
+      await ask(operation + "?", detail[operation], operation, {
+        danger: operation === "Archive",
+      })
+    )
       save(operation + " completed", () =>
         rpc("student_action", {
           target: x.id,
@@ -377,23 +420,54 @@ export function StudentCard({ x, u, db, edit, save, Calendar, open }) {
           </button>
         </div>
       )}
-      <History {...{ x, db, save }} admin={u.role === 0} />
+      <History
+        {...{ x, db, save }}
+        canUndo={admin || (u.role === 2 && u.id !== x.id)}
+      />
       <Calendar rows={db.attendance.filter((m) => m.student === x.id)} />
       {admin && !approved && <DeleteControl kind="Student" x={x} save={save} />}
     </>
   );
 }
-export function Promotion({ x, students, batches, u, attendance, save }) {
+export function Promotion({ x, students, batches, u, save }) {
   const [batch, B] = useState(x?.batch || x?.id || batches[0]?.id),
     [day, D] = useState(today),
+    [target, setTarget] = useState(0),
     [skip, S] = useState([]),
     [review, R] = useState(false);
   const roster = students.filter(
     (s) => s.batch === batch && s.id !== u.id && (!x?.batch || s.id === x.id),
   );
+  const ids = roster.map((s) => s.id);
+  const { pending, data } = useQuery(
+    ids.length ? JSON.stringify(ids) : null,
+    async (signal) => {
+      const byStudent = new Map();
+      for (let start = 0; start < ids.length; start += 80) {
+        const rows = await readMarks(
+          (q) => q.in("student_id", ids.slice(start, start + 80)),
+          signal,
+        );
+        for (const row of rows) {
+          if (!byStudent.has(row.student)) byStudent.set(row.student, []);
+          byStudent.get(row.student).push(row);
+        }
+      }
+      return byStudent;
+    },
+  );
+  const summaries = React.useMemo(
+    () => new Map(roster.map((s) => [s.id, stats(s, data?.get(s.id) || [])])),
+    [data, students, batch],
+  );
   const valid = (s) =>
-    s.grade && s.grade < 19 && day >= s.joined && (!s.graded || day > s.graded);
-  const selected = roster.filter((s) => valid(s) && !skip.includes(s.id));
+    s.grade &&
+    s.grade < (target || 19) &&
+    day >= s.joined &&
+    (!s.started || day >= s.started) &&
+    (!s.graded || day >= s.graded);
+  const excluded = new Set(skip);
+  const selected = roster.filter((s) => valid(s) && !excluded.has(s.id));
   return (
     <div className="grading">
       {!review ? (
@@ -405,6 +479,7 @@ export function Promotion({ x, students, batches, u, attendance, save }) {
               disabled={!!x?.batch}
               onChange={(e) => {
                 B(e.target.value);
+                setTarget(0);
                 S([]);
               }}
             >
@@ -415,6 +490,25 @@ export function Promotion({ x, students, batches, u, attendance, save }) {
               ))}
             </select>
           </label>
+          <label>
+            Promote to
+            <select
+              value={target}
+              onChange={(e) => setTarget(Number(e.target.value))}
+            >
+              <option value={0}>Next grade (default)</option>
+              {grades.slice(1).map((g) => (
+                <option
+                  key={g.id}
+                  value={g.id}
+                  disabled={!roster.some((s) => s.grade && s.grade < g.id)}
+                >
+                  {g.name}
+                </option>
+              ))}
+            </select>
+          </label>
+          {target > 0 && <p>Only students below this grade can be selected.</p>}
           <label>
             Grading date
             <input
@@ -443,7 +537,7 @@ export function Promotion({ x, students, batches, u, attendance, save }) {
             <input
               type="checkbox"
               disabled={!valid(s)}
-              checked={selected.includes(s)}
+              checked={!!valid(s) && !excluded.has(s.id)}
               onChange={() =>
                 S(
                   skip.includes(s.id)
@@ -460,7 +554,7 @@ export function Promotion({ x, students, batches, u, attendance, save }) {
               {valid(s) ? (
                 <>
                   <ArrowRight size={14} />
-                  <Grade value={s.grade + 1} />
+                  <Grade value={target || s.grade + 1} />
                 </>
               ) : (
                 <small>
@@ -468,19 +562,22 @@ export function Promotion({ x, students, batches, u, attendance, save }) {
                     ? "Confirm grade first"
                     : s.grade === 19
                       ? "Highest grade"
-                      : "Check date"}
+                      : target && s.grade >= target
+                        ? "Already at or above target"
+                        : "Check date"}
                 </small>
               )}
             </div>
-            <p>{stats(s, attendance)}</p>
+            {!pending && <p>{summaries.get(s.id)}</p>}
           </div>
         </label>
       ))}
+      {pending}
       {!roster.length && <p>No students in this batch.</p>}
       {review && <button onClick={() => R(false)}>Back to selection</button>}
       <button
         className="primary"
-        disabled={!selected.length || !day || day > today}
+        disabled={!!pending || !selected.length || !day || day > today}
         onClick={() =>
           review
             ? save("Promotions recorded", () =>
@@ -488,7 +585,10 @@ export function Promotion({ x, students, batches, u, attendance, save }) {
                   class_id: batch,
                   grading_date: day,
                   selection: Object.fromEntries(
-                    selected.map((s) => [s.id, s.grade]),
+                    selected.map((s) => [
+                      s.id,
+                      target ? { from: s.grade, to: target } : s.grade,
+                    ]),
                   ),
                 }),
               )
@@ -563,7 +663,7 @@ export function Bulk({ branches, batches, db, r, save }) {
           <select name="batch" required>
             <option value="">Choose batch</option>
             {batches
-              .filter((b) => b.branch === branch)
+              .filter((b) => b.branch === branch && !b.masters_class)
               .map((b) => (
                 <option key={b.id} value={b.id}>
                   {b.name}
@@ -676,7 +776,12 @@ export function Reports({ students, batches, attendance }) {
   const selected = roster.filter((s) => !person || s.id === person);
   const byStudent = new Map();
   for (const m of attendance) {
-    if (!m.date.startsWith(month) || (batch && batch !== m.batch)) continue;
+    if (
+      !counted(m) ||
+      !m.date.startsWith(month) ||
+      (batch && batch !== m.batch)
+    )
+      continue;
     if (!byStudent.has(m.student)) byStudent.set(m.student, []);
     byStudent.get(m.student).push(m);
   }
@@ -692,7 +797,9 @@ export function Reports({ students, batches, attendance }) {
         (status) => a.filter((m) => m.status === status).length,
       ),
       rate(a),
-      a.map((m) => m.date.slice(-2) + " " + m.status[0]).join(", "),
+      a
+        .map((m) => m.date.slice(-2) + " " + (m.time || "") + " " + m.status[0])
+        .join(", "),
     ];
   });
   const table = [

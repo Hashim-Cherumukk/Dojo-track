@@ -120,6 +120,7 @@ await db.exec(
   "reset role;create schema storage;create table storage.buckets(id text,name text,public boolean,file_size_limit int,allowed_mime_types text[]); create table storage.objects(bucket_id text,name text)",
 );
 await db.exec(readFileSync("supabase/training.sql", "utf8"));
+await db.exec(readFileSync("supabase/undo.sql", "utf8"));
 await as(3);
 function promote(grade, day = 0) {
   return db.exec(
@@ -133,9 +134,36 @@ await assert.rejects(
 );
 await as(4);
 await assert.rejects(promote(2));
+const undoEvent = (
+  await db
+    .query("reset role")
+    .then(() =>
+      db.query("select event_id from belt_history where reason='Promotion'"),
+    )
+).rows[0].event_id;
+for (const actor of [2, 4, 5]) {
+  await as(actor);
+  await assert.rejects(db.exec("select undo_grading('" + undoEvent + "')"));
+}
+for (const actor of [3, 1]) {
+  await as(actor);
+  await db.exec(
+    "select undo_grading(event_id) from belt_history where reason='Promotion' and not reversed",
+  );
+  assert.equal(
+    (
+      await db.query(
+        "select grade from student_profiles where user_id=" + id(5),
+      )
+    ).rows[0].grade,
+    1,
+  );
+  await as(3);
+  await promote(1);
+}
 await as(0);
 await db.exec(
-  "select undo_grading(event_id) from belt_history where reason='Promotion'",
+  "select undo_grading(event_id) from belt_history where reason='Promotion' and not reversed",
 );
 await db.exec(
   "reset role;update users set is_active=true;update student_profiles set grade=9 where user_id=" +
@@ -341,4 +369,297 @@ await count(reminder, 1);
 await as(9);
 await count(reminder, 0);
 console.log("Multi-recipient visibility and atomic delivery passed");
+await db.exec("reset role");
+await db.exec(readFileSync("supabase/sessions.sql", "utf8"));
+await as(3);
+const lessonBatch = "(select id from batches where name='Mixed hours')";
+const quick = (batch) =>
+  db.query(
+    `select edit_class(${batch},null,null,current_date,'21:30',true,false,null) id`,
+  );
+await assert.rejects(quick(id(2)));
+await assert.rejects(db.exec(`select personal_login(${id(3)},'newlogin')`));
+const key = "'" + (await quick(lessonBatch)).rows[0].id + "'";
+const sessionMark = (version, prior, status) =>
+  db.exec(
+    `select mark_class(${lessonBatch},current_date,${key},${version},'${JSON.stringify([{ student_id: id(8).slice(1, -1), prior, status }])}')`,
+  );
+const another = await db.query(
+  `select edit_class(${lessonBatch},null,current_date,current_date,'07:00',false,false,null) id`,
+);
+const first = "'" + another.rows[0].id + "'";
+await db.exec(
+  `select mark_class(${lessonBatch},current_date,${first},1,'${JSON.stringify([{ student_id: id(8).slice(1, -1), prior: null, status: "present" }])}')`,
+);
+const totals = async () =>
+  (
+    await db.query(
+      `select class_summary(current_date,current_date,null,${lessonBatch},null,'day')->'points' as pts`,
+    )
+  ).rows[0].pts[0];
+await sessionMark(1, null, "absent");
+await as(1);
+assert.equal((await totals()).total, 1);
+await as(3);
+await assert.rejects(sessionMark(1, "absent", "present"));
+await sessionMark(2, "absent", "present");
+await count("roll_changes", 1);
+await as(8);
+await count("attendance", 3);
+await count("roll_changes", 0);
+await assert.rejects(quick(lessonBatch));
+await as(1);
+const summary = async () =>
+  (
+    await db.query(
+      "select class_summary(current_date,current_date,null,null,null,'day') s",
+    )
+  ).rows[0].s;
+assert.ok((await summary()).points.length);
+assert.equal((await totals()).total, 2);
+await as(2);
+assert.equal((await summary()).masters, null);
+await as(3);
+await db.exec(
+  `select edit_class(${lessonBatch},${key},null,current_date,'21:30',true,true,3)`,
+);
+await assert.rejects(sessionMark(4, "present", "absent"));
+await as(1);
+assert.equal((await totals()).total, 1);
+await as(3);
+await db.exec(`select change_roster(${id(8)},${lessonBatch},null)`);
+await as(8);
+await count("student_profiles where batch_id is null", 1);
+await count("attendance", 3);
+await as(3);
+await count("available_students()", 1);
+await assert.rejects(db.exec(`select change_roster(${id(8)},null,${id(2)})`));
+await db.exec(`select change_roster(${id(8)},null,${lessonBatch})`);
+console.log(
+  "Class sessions, corrections, scoped access and roster changes passed",
+);
+await db.exec(
+  `select edit_schedule(${lessonBatch},'Mixed hours','{Mon,Tue}','07:00',null)`,
+);
+await assert.rejects(
+  db.exec(`select edit_schedule(${id(2)},'Invalid','{Tue}','07:00',null)`),
+);
+await as(1);
+await db.exec(
+  `reset role; update student_profiles set last_grading_date=current_date-1 where user_id=${id(8)}`,
+);
+await as(1);
+await db.exec(
+  `select promote_batch(${lessonBatch},current_date,jsonb_build_object(${id(8)}::text,(select grade from student_profiles where user_id=${id(8)})))`,
+);
+await count(
+  "belt_history where instructors is not null and cardinality(instructors)=1",
+  1,
+);
+await db.exec("reset role");
+await db.exec(readFileSync("supabase/activity.sql", "utf8"));
+await as(3);
+const added = await db.query(
+  `select schedule_extra(${lessonBatch},current_date,'18:09',false,true) id`,
+);
+const extra = "'" + added.rows[0].id + "'";
+const markExtra = () =>
+  db.exec(
+    `select mark_class(${lessonBatch},current_date,${extra},1,'${JSON.stringify([{ student_id: id(8).slice(1, -1), prior: null, status: "present" }])}')`,
+  );
+await markExtra();
+const erase = (version) =>
+  db.exec(`select delete_class(${extra},${version},'DELETE')`);
+const activity = async () =>
+  (
+    await db.query(
+      "select training_activity(current_date,current_date,null,null,null) a",
+    )
+  ).rows[0].a.sessions;
+assert(
+  (await activity()).some((c) => c.id === added.rows[0].id && c.present === 1),
+);
+await as(8);
+await count("announcements where body like '%18:09%'", 1);
+assert.equal((await activity()).length, 0);
+await assert.rejects(erase(2));
+await as(6);
+await count("announcements where body like '%18:09%'", 0);
+await as(4);
+await assert.rejects(erase(2));
+await assert.rejects(
+  db.exec(`select schedule_extra(${id(1)},current_date,'12:00',false,true)`),
+);
+await as(3);
+await assert.rejects(erase(1));
+await db.exec(
+  `select edit_class(${lessonBatch},${extra},null,current_date,'18:10',false,false,2)`,
+);
+await count("announcements where body like '%18:10%'", 1);
+await erase(3);
+await as(8);
+await count("announcements where body like '%18:10%'", 0);
+await count("attendance where session_id=" + extra, 0);
+await count("attendance", 3);
+console.log(
+  "Scoped session analytics, notices, rescheduling and deletion passed",
+);
+await db.exec("reset role");
+await db.exec(readFileSync("supabase/promotion.sql", "utf8"));
+await as(3);
+const gradeNow = async () =>
+  (await db.query("select grade from student_profiles where user_id=" + id(8)))
+    .rows[0].grade;
+const before = await gradeNow();
+const advance = (from, to) =>
+  db.query(
+    `select promote_batch(${lessonBatch},current_date,jsonb_build_object(${id(8)}::text,${to === undefined ? from : "jsonb_build_object('from'," + from + ",'to'," + to + ")"})) as event`,
+  );
+await assert.rejects(advance(before, before));
+await assert.rejects(advance(before, 20));
+await as(4);
+await assert.rejects(advance(before, 19));
+await as(3);
+const firstStep = (await advance(before)).rows[0].event;
+await assert.rejects(advance(before, 19));
+const jump = (await advance(before + 1, 19)).rows[0].event;
+assert.equal(await gradeNow(), 19);
+const reverseStep = (event) => db.query("select undo_grading($1)", [event]);
+await assert.rejects(reverseStep(firstStep));
+await reverseStep(jump);
+assert.equal(await gradeNow(), before + 1);
+await reverseStep(firstStep);
+assert.equal(await gradeNow(), before);
+console.log(
+  "Same-day grading, direct rank, permissions and ordered undo passed",
+);
+// Synthetic bulk run in disposable PGlite only.
+await db.exec(`reset role;
+create temporary table sample as select gen_random_uuid() as uid, i from generate_series(1,500) i;
+insert into auth.users(id) select uid from sample;
+insert into users(id,name,login_id,role,branch_id) select uid,'Student '||i,'sample'||i,'student',${id(1)} from sample;
+insert into student_profiles(user_id,batch_id,grade) select uid,${lessonBatch},1 from sample;`);
+await as(3);
+const bulkGrade = () =>
+  db.query(
+    `select promote_batch(${lessonBatch},current_date,(select jsonb_object_agg(id::text,1) from users where login_id like 'sample%')) as event`,
+  );
+const bulkEvent = (await bulkGrade()).rows[0].event;
+await count("belt_history where event_id='" + bulkEvent + "'", 500);
+await assert.rejects(bulkGrade());
+await reverseStep(bulkEvent);
+await count(
+  "belt_history where reversed and event_id='" + bulkEvent + "'",
+  500,
+);
+console.log("500-student promotion, stale retry and rollback passed");
+await db.exec("reset role");
+await db.exec(readFileSync("supabase/masters.sql", "utf8"));
+await db.exec(readFileSync("supabase/master-rank.sql", "utf8"));
+await db.exec(
+  `insert into auth.users(id) values(${id(99)});insert into users(id,name,login_id,role,branch_id) values(${id(99)},'Learner','master99','master',${id(1)})`,
+);
+const enroll = (person) =>
+  db.exec(
+    `select save_masters_class(null,${id(1)},'Advanced',array[${id(3)}::uuid],'{Mon}','08:00',null,jsonb_build_object(${id(person)}::text,11),'{}')`,
+  );
+await as(2);
+await assert.rejects(enroll(99));
+await as(1);
+await assert.rejects(enroll(3));
+await enroll(99);
+await count("student_profiles where grade is null and user_id=" + id(99), 1);
+const rank = (from, to) =>
+  db.exec("select set_master_rank(" + id(99) + "," + from + "," + to + ")");
+await as(2);
+await assert.rejects(rank(null, 11));
+await as(3);
+await assert.rejects(rank(null, 11));
+await as(1);
+await rank(null, 11);
+await assert.rejects(rank(null, 12));
+await assert.rejects(rank(11, 10));
+await db.exec("select set_master_rank(" + id(3) + ",null,13)");
+await count("student_profiles where grade=13 and user_id=" + id(3), 1);
+const advanced = "(select id from batches where name='Advanced')";
+const markMaster = () =>
+  db.exec(
+    `select mark_class(${advanced},current_date,null,null,jsonb_build_array(jsonb_build_object('student_id',${id(99)}::text,'status','present')))`,
+  );
+await as(99);
+await count("batches where masters_class", 1);
+await assert.rejects(markMaster());
+await as(3);
+await markMaster();
+assert.equal(
+  (
+    await db.query(
+      "select jsonb_array_length(training_by_type(true,current_date,current_date,null,null,null)->'sessions') as n",
+    )
+  ).rows[0].n,
+  1,
+);
+await db.exec(
+  `select promote_batch(${advanced},current_date,jsonb_build_object(${id(99)}::text,11))`,
+);
+await as(99);
+await count("attendance where student_id=" + id(99), 1);
+await count("student_profiles where grade=12", 1);
+await as(0);
+await rank(12, 15);
+await as(99);
+await count("student_profiles where grade=15", 1);
+await count("belt_history where grade=15 and previous=12", 1);
+await db.exec(
+  `reset role; insert into announcements(id,created_by,title,body,scope,target_id) values(${id(98)},${id(3)},'Practice','Hi','batch',${advanced})`,
+);
+const removeNotice = () => db.exec("select delete_notice(" + id(98) + ")");
+await as(99);
+await assert.rejects(removeNotice());
+await as(2);
+await assert.rejects(removeNotice());
+await as(1);
+await removeNotice();
+await db.exec(
+  `select save_masters_class(${advanced},${id(1)},'Advanced',array[${id(3)}::uuid],'{Mon}','08:00',null,'{}',array[${id(99)}::uuid])`,
+);
+await as(99);
+await count("master_enrollments where ended is null", 0);
+await count("attendance where student_id=" + id(99), 1);
+await db.exec(`reset role;insert into announcements(id,created_by,title,body,scope,target_id,audience,recipient_id) values
+(${id(95)},${id(1)},'Group','Testing','branch',${id(1)},'person',${id(99)}),
+(${id(96)},${id(1)},'Group','Testing','branch',${id(1)},'person',${id(3)}),
+(${id(97)},${id(0)},'Global','Testing','global',null,'everyone',null)`);
+await as(1);
+await assert.rejects(db.exec("select delete_notice(" + id(97) + ")"));
+await db.exec("select delete_notice(" + id(95) + ")");
+await as(0);
+await count("announcements where title='Group' and body='Testing'", 0);
+await db.exec("select delete_notice(" + id(97) + ")");
+console.log("Masters training and notice permissions passed");
+await db.exec("reset role");
+await db.exec(readFileSync("supabase/required-dan.sql", "utf8"));
+await count("student_profiles where user_id=" + id(4) + " and grade=10", 1);
+await count("student_profiles where user_id=" + id(99) + " and grade=15", 1);
+await db.exec("insert into auth.users(id) values(" + id(100) + ")");
+const createMaster = (grade) =>
+  db.query("select manage_account($1,$2,'Master',$3,true)", [
+    id(1).slice(1, -1),
+    id(100).slice(1, -1),
+    JSON.stringify({
+      name: "New instructor",
+      login: "newmaster",
+      branch: id(1).slice(1, -1),
+      grade,
+    }),
+  ]);
+await assert.rejects(createMaster());
+await assert.rejects(createMaster(9));
+await assert.rejects(createMaster(20));
+await createMaster(14);
+await count("student_profiles where user_id=" + id(100) + " and grade=14", 1);
+await as(1);
+await db.exec("select set_master_rank(" + id(100) + ",14,15)");
+await count("student_profiles where user_id=" + id(100) + " and grade=15", 1);
+console.log("Required Dan, legacy defaults and profile upgrades passed");
 await db.close();

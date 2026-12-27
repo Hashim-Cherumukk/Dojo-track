@@ -27,6 +27,9 @@ try {
       encode({ sub: id, exp: Math.floor(Date.now() / 1000) + 3600 }) +
       ".YWJj";
     const tables = {
+      class_sessions: [],
+      roll_changes: [],
+      available_students: [],
       branches: [{ id: "b", name: "North", status: "active" }],
       users: [
         {
@@ -44,6 +47,7 @@ try {
         is_active: true,
         created_at: new Date().toISOString(),
       })),
+      master_enrollments: [],
       student_profiles: [
         {
           user_id: "s",
@@ -61,7 +65,7 @@ try {
           co_masters: ["m"],
           branch_id: "b",
           time_slot: "10:00:00",
-          days: ["Sun", "Mon"],
+          days: ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"],
         },
       ],
       belt_history:
@@ -75,6 +79,7 @@ try {
                 graded_on: "2025-01-01",
                 created_at: new Date().toISOString(),
                 actor: "Private actor",
+                instructors: ["Sensei One", "Sensei Two"],
                 branch_name: "North",
                 batch_name: "Class",
               },
@@ -83,22 +88,84 @@ try {
       activity_log: [],
       messages: [],
       announcements: [],
-      attendance: [],
+      attendance:
+        role === "student"
+          ? Array.from({ length: 16 }, (_, i) => ({
+              student_id: "s",
+              date: new Date(Date.now() - (15 - i) * 86400000)
+                .toISOString()
+                .slice(0, 10),
+              session_id: "l" + i,
+              branch_id: "b",
+              batch_id: "c",
+              class_sessions: {
+                optional: false,
+                cancelled: false,
+                starts: "10:00",
+              },
+              status:
+                i % 5 === 0 ? "absent" : i % 7 === 0 ? "excused" : "present",
+            }))
+          : [],
     };
+    if (role === "master") {
+      tables.master_enrollments.push({
+        id: "e",
+        batch_id: "advanced",
+        user_id: "m",
+        started: "2025-01-01",
+      });
+      tables.student_profiles.push({
+        user_id: "m",
+        grade: 11,
+        current_belt: "Black",
+        join_date: "2025-01-01",
+        batch_id: null,
+      });
+      tables.batches.push({
+        ...tables.batches[0],
+        id: "advanced",
+        name: "Senior kata",
+        co_masters: [],
+        masters_class: true,
+      });
+    }
+    if (role === "master")
+      tables.batches.push({
+        ...tables.batches[0],
+        id: "dan",
+        name: "Dan group",
+        masters_class: true,
+      });
     const reads = [];
     let promoted = false,
       saved = false,
       changed = false;
-    await p.route("https://dojo-test.supabase.co/**", async (route) => {
+    const logouts = [],
+      deletions = [],
+      nativeDialogs = [];
+    p.on("dialog", (d) => {
+      nativeDialogs.push(d.type());
+      d.dismiss();
+    });
+    const mockServer = async (route) => {
+      const page = route.request().frame().page();
+      const accountToken = page === p ? token : token.slice(0, -4) + "YmJi";
+
       const req = route.request(),
         path = new URL(req.url()).pathname.split("/").pop();
       if (req.method() === "GET" && path in tables)
         reads.push(new URL(req.url()));
       if (path === "logout")
+        logouts.push(new URL(req.url()).searchParams.get("scope"));
+      if (path === "logout")
         await new Promise((resolve) => setTimeout(resolve, 500));
       let json =
         path === "accounts"
-          ? { access_token: token, refresh_token: "fake" }
+          ? {
+              access_token: accountToken,
+              refresh_token: page === p ? "fake" : "second",
+            }
           : path === "user"
             ? user
             : tables[path] || {};
@@ -115,6 +182,13 @@ try {
           },
         ];
       }
+      if (path === "messages" && Array.isArray(req.postDataJSON()))
+        json = req.postDataJSON().map((x, i) => ({
+          ...x,
+          id: "msg" + i,
+          created_at: new Date().toISOString(),
+          status: "unread",
+        }));
       if (path === "announcements" && req.method() === "POST") {
         const stamp = new Date().toISOString();
         json = req
@@ -144,7 +218,64 @@ try {
           user,
         };
       if (path === "user" && req.method() === "PUT") changed = true;
-      if (path === "save_roll" && req.method() === "POST") {
+      if (path === "delete_class") deletions.push(req.postDataJSON());
+      if (path === "training_activity")
+        json = {
+          sessions: Array.from(
+            { length: role === "main_admin" ? 1 : 20 },
+            (_, i) => ({
+              id: "x" + i,
+              version: 1,
+              day: new Date(
+                Date.now() - (role === "main_admin" ? 0 : 19 - i) * 86400000,
+              )
+                .toISOString()
+                .slice(0, 10),
+              branch_id: "b",
+              batch_id: "c",
+              starts: "10:00",
+              origin: null,
+              completed: true,
+              conductor: "m",
+              present: 5 + (i % 7),
+              absent: 2,
+              excused: i % 3,
+            }),
+          ),
+          risk: [],
+        };
+      if (path === "schedule_extra") {
+        const reqClass = req.postDataJSON();
+        tables.class_sessions = [
+          {
+            id: "extra",
+            batch_id: reqClass.target,
+            day: reqClass.lesson,
+            starts: reqClass.at_time,
+            optional: reqClass.elective,
+            version: 1,
+          },
+        ];
+        json = "extra";
+      }
+      if (
+        path === "master_enrollments" &&
+        req.url().includes("batch_id=eq.dan")
+      ) {
+        json = [
+          {
+            id: "new",
+            user_id: "trainee",
+            started: "2024-01-01",
+            users: {
+              id: "trainee",
+              name: "New Master",
+              student_profiles: { grade: 12, current_belt: "Black" },
+            },
+          },
+        ];
+      }
+      if (path === "mark_class" && req.method() === "POST") {
         saved = req.postDataJSON().marks[0].status === "present";
         json = [{ id: "1" }];
       }
@@ -155,7 +286,8 @@ try {
           "content-range": "0-0/" + (json.length || 0),
         },
       });
-    });
+    };
+    await p.route("https://dojo-test.supabase.co/**", mockServer);
     await p.route("http://127.0.0.1:4199/", async (route) => {
       const response = await route.fetch();
       const csp = JSON.parse(
@@ -277,8 +409,10 @@ try {
       await p.locator(".dashboardInstall").waitFor({ state: "hidden" });
     }
     if (role !== "student") {
-      if (role === "master") await p.click("footer [title=Notices]");
-      else {
+      if (role === "master") {
+        await p.click("footer [title=More]");
+        await p.click("[role=dialog] [title=Notices]");
+      } else {
         await p.setViewportSize({ width: 1300, height: 930 });
         await p.click("aside [title=Announcements]");
         await p.setViewportSize({ width: 390, height: 844 });
@@ -324,10 +458,18 @@ try {
           .count(),
         1,
       );
+      await p.locator(".noticeActions summary").first().click();
+      await p.getByText("Delete notice", { exact: true }).first().click();
+      await p.locator(".decision").getByText("Cancel").click();
       await p.click("footer [title=Dashboard]");
     }
     if (role === "student" || role === "master") {
       if (role === "student") {
+        await p.getByText("View schedule", { exact: true }).click();
+        await p.locator(".weekSlots strong").first().waitFor();
+        assert.equal(await p.locator(".weekSlots strong").count(), 7);
+        await p.click('footer [title="My Training"]');
+        await p.getByText(/Sensei One, Sensei Two/).waitFor();
         assert(
           !(await p.locator(".timeline").innerText()).includes("Private actor"),
         );
@@ -359,21 +501,142 @@ try {
     const userReads = () =>
       reads.filter((q) => q.pathname.endsWith("/users")).length;
     if (role === "student") {
-      await p.click('footer [title="Message Master"]');
+      await p.click("footer [title=Analytics]");
+      await p.getByText("Best streak").waitFor();
+      assert.equal(await p.locator(".timeline").count(), 0);
+      await p.click("header .profile");
+      await p.getByLabel("Appearance").selectOption("Dark");
+      await p.getByText("Username & password").click();
+      await p.getByLabel("Current password").waitFor();
+      await p
+        .getByRole("button", { name: "Change password", exact: true })
+        .waitFor();
+      await p.click("button[title=Close]");
+      await p.waitForTimeout(450);
+      await p.screenshot({ path: "/tmp/insights.png" });
+      assert(
+        await p.evaluate(
+          () =>
+            document.documentElement.dataset.theme === "dark" &&
+            document.documentElement.scrollWidth <= innerWidth,
+        ),
+      );
+      await p.click('header [title="Message Master"]');
       await p.selectOption("[name=recipient]", "m");
       await p.fill("[name=body]", "Class question");
       await p.getByText("Send message", { exact: true }).click();
       await p.getByText("Class question", { exact: true }).waitFor();
+      await p.selectOption("[name=recipient]", "all");
+      await p.fill("[name=body]", "Question for both");
+      await p.getByText("Send message", { exact: true }).click();
+      await p.getByText("Question for both", { exact: true }).nth(1).waitFor();
       assert.equal(userReads(), 1);
     }
     if (role === "master") {
+      await p.locator(".masterNext button").click();
+      await p.selectOption("[aria-label='Training class']", "masters");
+      await p.locator(".weekSlots").waitFor();
+      await p.getByText("Best streak").waitFor();
+      assert(
+        await p
+          .locator("article")
+          .innerText()
+          .then((s) => s.includes("Senior kata")),
+      );
+      await p.screenshot({ path: "/tmp/personal-master.png" });
+      await p.click("footer [title=Dashboard]");
       await p.getByText("Take Attendance").click();
+      await p.getByRole("button", { name: "Dan group", exact: true }).click();
+      await p
+        .locator(".mat")
+        .getByText(/New Master/)
+        .waitFor();
+      assert.equal(await p.locator(".mat").count(), 1);
+      await p.getByText("Mark All Present").click();
+      const posted = p.waitForRequest(
+        (req) => req.url().endsWith("/mark_class") && req.method() === "POST",
+      );
+      await p.getByText("Save Attendance").click();
+      const body = (await posted).postDataJSON();
+      assert.equal(body.class_id, "dan");
+      assert.deepEqual(
+        body.marks.map((m) => m.student_id),
+        ["trainee"],
+      );
+      await p.getByText("Attendance marked").waitFor();
+      await p.getByRole("button", { name: "Class", exact: true }).click();
+      await p.click("header .profile");
+      await p.getByLabel("Appearance").selectOption("Dark");
+      await p.click("button[title=Close]");
       assert.equal(await p.locator("[placeholder=Remark]").count(), 0);
       await p.getByText("Mark All Present").click();
+      await p.locator(".mat .Present").first().hover();
+      await p.waitForTimeout(250);
+      assert.equal(
+        await p
+          .locator(".mat .Present")
+          .first()
+          .evaluate((e) => getComputedStyle(e).backgroundColor),
+        "rgb(225, 248, 238)",
+      );
       await p.getByText("Save Attendance").click();
       await p.getByText("Attendance marked").waitFor();
-      assert.equal(userReads(), 1);
       assert(saved);
+      await p.getByLabel("Manage batch", { exact: true }).click();
+      await p.getByText("Save schedule").waitFor();
+      await p.locator(".rosterList button").first().click();
+      await p.getByRole("alertdialog").waitFor();
+      await p.waitForTimeout(220);
+      await p.screenshot({ path: "/tmp/remove-student.png" });
+      await p.locator(".decision").getByText("Cancel").click();
+      await p.locator(".rosterList").waitFor();
+      await p.getByText("Back", { exact: true }).click();
+      await p.getByText("Quick Class", { exact: true }).click();
+      assert(await p.locator("input[name=optional]").isChecked());
+      await p.fill("[name=time]", "17:00");
+      await p.locator("[name=notify]").check();
+      await p.screenshot({ path: "/tmp/schedule-extra.png" });
+      await p.getByText("Schedule class", { exact: true }).click();
+      await p.waitForFunction(
+        () => document.querySelector('option[value="extra"]')?.selected,
+      );
+      await p.locator(".mat").first().waitFor();
+      await p.waitForTimeout(500);
+      await p.screenshot({ path: "/tmp/quick.png" });
+      await p.click("footer [title=History]");
+      await p.selectOption(".studentReview select", "c");
+      const record = p.locator(".studentRecord>button").first();
+      assert.match(await record.innerText(), /9th Kyu/);
+      await record.click();
+      await p.getByText("Best streak").waitFor();
+      await record.click();
+      await p.locator(".logHeading").first().scrollIntoViewIfNeeded();
+      await p.locator(".logHeading").waitFor();
+      await p.waitForTimeout(350);
+      await p.screenshot({ path: "/tmp/history-mobile.png" });
+      await p.locator(".linePlot").first().hover();
+      assert.equal(
+        await p
+          .locator(".guide")
+          .first()
+          .evaluate((el) => el.getBoundingClientRect().width),
+        1,
+      );
+      await p.locator(".logDelete").first().click();
+      assert(await p.locator(".decision .primary").isDisabled());
+      await p.locator(".decision input").fill("DELETE");
+      await p.locator(".decision .primary").click();
+      await p.getByText("Class deleted", { exact: true }).waitFor();
+      assert.deepEqual(deletions, [
+        { session_key: "x19", revision: 1, confirmation: "DELETE" },
+      ]);
+      await p.locator(".logHeading").waitFor();
+
+      await p.getByText("Calendar", { exact: true }).click();
+      await p.locator(".calendar").waitFor();
+      await p.screenshot({ path: "/tmp/class-history.png" });
+      await p.getByLabel("Fullscreen", { exact: true }).first().click();
+      await p.getByLabel("Exit fullscreen").click();
     }
     if (role === "branch_admin" || role === "master") {
       await p.locator("footer button[title=Students]").click();
@@ -405,7 +668,14 @@ try {
         await p.click("button[title=Close]");
       }
       await p.getByText("Promote batch").click();
-      await p.getByText("8th Kyu · Yellow").waitFor();
+      await p.locator(".promotion").getByText("8th Kyu · Yellow").waitFor();
+      await p.getByLabel("Promote to").selectOption("5");
+      await p
+        .locator(".promotion")
+        .filter({ hasText: "9th Kyu" })
+        .getByText("5th Kyu · Green")
+        .waitFor();
+      await p.getByLabel("Promote to").selectOption("0");
       await p.getByText(/Review ·/).click();
       await p.getByText(/Confirm ·/).click();
       await p.getByText("Promotions recorded").waitFor();
@@ -425,8 +695,32 @@ try {
     }
     if (role === "main_admin") {
       await p.setViewportSize({ width: 1300, height: 930 });
+      await p.click("aside [title=Masters]");
+      await p.getByText("Add Master", { exact: true }).click();
+      const dan = p.locator("select[name=grade]");
+      assert.equal(await dan.evaluate((el) => el.checkValidity()), false);
+      assert.equal(await dan.locator("option:not([disabled])").count(), 10);
+      await dan.selectOption("13");
+      assert.equal(await dan.evaluate((el) => el.checkValidity()), true);
+      await p.click("button[title=Close]");
+      await p.getByText("Set Dan", { exact: true }).first().click();
+      await p.selectOption("[name=dan]", "11");
+      await p.getByText("Save rank", { exact: true }).click();
+      await p.locator(".decision").getByText("Cancel").click();
+      await p.click("button[title=Close]");
+      await p.click("aside [title=Dashboard]");
       await p.getByText("Quick Actions").click();
       await p.getByText("Add Batch", { exact: true }).click();
+      await p
+        .getByRole("combobox", { name: "Class type" })
+        .selectOption("masters");
+      await p.getByText("Enrolled Masters · 0").click();
+      await p.locator(".matches input").first().check();
+      assert.equal(await p.locator("[name^=rank-]").count(), 0);
+      await p.getByText("Dan not set", { exact: true }).waitFor();
+      await p
+        .getByRole("combobox", { name: "Class type" })
+        .selectOption("students");
       await p.getByText("Assigned Masters · 0").click();
       await p.fill(".lookup input", "teacher");
       assert.equal(await p.locator(".matches label").count(), 1);
@@ -444,8 +738,9 @@ try {
       await p.getByText("Add existing students · 0").click();
       assert.equal(await p.locator(".matches label").count(), 1);
       await p.locator(".matches input").check();
-      p.once("dialog", (d) => d.dismiss());
+
       await p.getByText("Create Batch", { exact: true }).click();
+      await p.locator(".decision").getByText("Cancel").click();
       await p.getByText("Add existing students · 1").click();
       await p.locator(".matches input").uncheck();
       await p.getByText("Add existing students · 0").click();
@@ -461,9 +756,19 @@ try {
       assert.equal(userReads(), 1);
       await p.click('aside [title="Sign out"]');
       await p.getByText("Cancel").click();
+      await p.click("header .profile");
+      assert.equal(await p.locator(".profileInfo dt").count(), 0);
+      await p.click("button[title=Close]");
       await p.click("aside [title=Analytics]");
       const chart = p.locator(".beltDistribution");
       await chart.waitFor();
+      await p.waitForTimeout(500);
+      await p.screenshot({ path: "/tmp/admin-new.png" });
+      await p.locator(".linePlot").first().hover();
+      await p.locator(".readout").first().waitFor();
+      assert.equal(await p.locator(".guide").count(), 0);
+      await p.screenshot({ path: "/tmp/one-point.png" });
+
       assert.equal(await chart.locator(".beltSwatch").count(), 12);
       assert.equal(
         await chart
@@ -479,10 +784,12 @@ try {
         );
       assert.equal(new Set(colours).size, 12);
       assert.match(colours[10], /gradient/);
+      await p.getByText("Monthly reports", { exact: true }).click();
       const file = p.waitForEvent("download");
       await p.getByText("Excel").click();
       assert((await file).suggestedFilename().endsWith(".xlsx"));
       tables.student_profiles = [];
+      tables.users = tables.users.filter((x) => x.id !== "s");
       await p.evaluate(() => {
         const now = Date.now();
         Date.now = () => now + 16000;
@@ -513,12 +820,29 @@ try {
     }
     if (role === "main_admin") {
       await p.setViewportSize({ width: 1300, height: 930 });
+      const second = await browser.newPage({ serviceWorkers: "block" });
+      await second.route("https://dojo-test.supabase.co/**", mockServer);
+      await second.goto("http://127.0.0.1:4199/");
+      await second.fill("[name=username]", "username");
+      await second.fill("[name=password]", "password");
+      await second.click("button.primary");
+      await second
+        .getByRole("heading", { name: "Dashboard", exact: true })
+        .waitFor();
+      assert.equal(await p.locator("article h1").innerText(), "Analytics");
       await p.click('aside [title="Sign out"]');
       await p.locator('[role="dialog"] .primary').click();
       await p.getByText("Signing out…").waitFor();
       assert.equal(await p.locator("article h1").count(), 0);
       await p.getByText("Welcome back").waitFor();
+      assert(logouts.length > 0 && logouts.every((scope) => scope === "local"));
+      await second.reload();
+      await second
+        .getByRole("heading", { name: "Dashboard", exact: true })
+        .waitFor();
+      await second.close();
     }
+    assert.deepEqual(nativeDialogs, []);
     console.log(role, "passed");
     await p.close();
   }

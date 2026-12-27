@@ -1,0 +1,178 @@
+.fields,
+.numbers {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(145px, 100%), 1fr));
+  gap: 12px;
+  margin: 16px 0;
+}
+.fields label,
+.profileLinks label {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+  font-size: 13px;
+  font-weight: 600;
+}
+.fields :is(input, select) {
+  width: 100%;
+}
+.numbers {
+  grid-template-columns: repeat(auto-fit, minmax(min(120px, 100%), 1fr));
+}
+.numbers > * {
+  background: #f5f6f9;
+  border-radius: 12px;
+  padding: 12px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.numbers strong {
+  display: block;
+  font-size: 22px;
+  margin-top: 6px;
+}
+.numbers details[open] {
+  grid-column: 1/-1;
+}
+.numbers button {
+  display: inline-flex;
+  margin: 4px;
+}
+details {
+  padding-block: 12px;
+}
+summary {
+  cursor: pointer;
+  font-weight: 600;
+  font-size: 13px;
+}
+summary::marker {
+  color: var(--red);
+}
+.classLine {
+  width: 100%;
+  padding: 14px 0;
+  text-align: left;
+  display: flex;
+  justify-content: space-between;
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  border-radius: 0;
+  align-items: center;
+}
+.classLine small {
+  margin-top: 5px;
+  font-size: 12px;
+}
+.rosterList {
+  max-height: 285px;
+  overflow: auto;
+}
+.rosterList > div {
+  padding: 10px 0;
+  border-bottom: 1px solid var(--line);
+}
+.profileInfo:empty {
+  display: none;
+}
+.profileLinks label {
+  padding: 12px;
+}
+.profileLinks form {
+  padding: 12px;
+}
+.profileLinks input {
+  width: 100%;
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --red: #ff7788;
+  --line: #344154;
+  --muted: #b0bbcd;
+  color: #f0f4fa;
+  background: #0d1117;
+}
+[data-theme="dark"]
+  :is(
+    aside,
+    header,
+    footer,
+    section,
+    button,
+    input,
+    select,
+    textarea,
+    dialog,
+    .popup,
+    .lookup,
+    .installBanner,
+    .dashboardInstall,
+    .installSteps,
+    .profileLinks,
+    .profileInfo,
+    .lookupOptions,
+    .lookupMenu,
+    .profileSheet
+  ) {
+  background-color: #161c26;
+  color: inherit;
+  border-color: var(--line);
+}
+[data-theme="dark"]
+  :is(
+    input,
+    select,
+    textarea,
+    .profileHero,
+    .numbers > *,
+    .login,
+    .calendar > div,
+    th,
+    .meter,
+    .profileSheet,
+    .rosterList,
+    .installProfile
+  ) {
+  background: #141b26;
+}
+[data-theme="dark"]
+  :is(
+    p,
+    small,
+    nav button,
+    footer button,
+    .crumb,
+    .row p,
+    .profileHero p,
+    .profileInfo dt,
+    .eye,
+    .profile button,
+    .event time,
+    .login h1 + p
+  ) {
+  color: var(--muted);
+}
+[data-theme="dark"]
+  :is(.primary, .profileHero button[aria-expanded="true"], .toast) {
+  background: #bc1e39;
+  color: white;
+}
+[data-theme="dark"] :is(.chosen, .profileExit, .link, .text-red-700) {
+  background: #442536 !important;
+  color: #ff91a0 !important;
+}
+[data-theme="dark"] .overlay {
+  background: #040810b8;
+}
+[data-theme="dark"] :is(.Absent, .Present, .Excused) {
+  color: #121926;
+}
+[data-theme="dark"] :is(.skeleton i, .skel, .shimmer) {
+  background: #344154;
+}
+[data-theme="dark"] .gridline {
+  border-color: var(--line);
+}
+[data-theme="dark"] .rank > span {
+  outline: 1px solid #77859b;
+}

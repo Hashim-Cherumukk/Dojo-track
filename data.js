@@ -25,12 +25,15 @@ export function offset(n) {
   return iso(d);
 }
 export const today = iso(),
-  rate = (a) =>
-    a.length
+  counted = (x) => !x.optional || x.status === "Present",
+  rate = (rows) => {
+    const a = rows.filter(counted);
+    return a.length
       ? Math.round(
           (100 * a.filter((x) => x.status === "Present").length) / a.length,
         ) + "%"
       : "—";
+  };
 export function scope(db, u) {
   const own = (x) => !u.role || u.branch === x.branch;
   const batches = db.batches.filter(
@@ -52,7 +55,7 @@ export function scope(db, u) {
     students: db.users.filter(
       (x) =>
         own(x) &&
-        x.batch &&
+        (x.batch || x.role === 3) &&
         !x.archived &&
         (u.role < 2 || (u.role === 2 ? has(x.batch) : x.id === u.id)),
     ),
@@ -69,7 +72,11 @@ export function scope(db, u) {
         !u.role ||
         x.scope === "Global" ||
         x.target === u.branch ||
-        has(x.target),
+        has(x.target) ||
+        x.created_by === u.id ||
+        db.enrollments?.some(
+          (e) => e.user_id === u.id && !e.ended && e.batch_id === x.target,
+        ),
     ),
     activity: db.activity,
     accounts: db.users.filter(

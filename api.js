@@ -6,7 +6,7 @@ export const client =
   url && key
     ? createClient(url, key, { auth: { detectSessionInUrl: false } })
     : null;
-async function accounts(body) {
+export async function accounts(body) {
   if (!client)
     throw Error(
       "Sign-in is unavailable until the college connects its Supabase project.",
@@ -34,10 +34,11 @@ const fields = {
   users: "id,name,role,branch_id,phone,is_active,login_id,created_at,archived",
   student_profiles:
     "user_id,batch_id,current_belt,last_grading_date,join_date,grade",
-  attendance: "student_id,date,branch_id,batch_id,status",
+  attendance:
+    "student_id,date,branch_id,batch_id,status,session_id,class_sessions!inner(optional,cancelled,starts)",
   activity_log: "id,action,subject_name,actor_name,created_at",
 };
-async function list(
+export async function list(
   table,
   filter = (q) => q,
   signal,
@@ -61,6 +62,9 @@ async function list(
   return rows;
 }
 const mapMark = (x) => ({
+  session: x.session_id,
+  optional: x.class_sessions?.optional,
+  time: x.class_sessions?.starts?.slice(0, 5),
   student: x.student_id,
   date: x.date,
   branch: x.branch_id,
@@ -68,7 +72,9 @@ const mapMark = (x) => ({
   status: cap(x.status),
 });
 export async function readMarks(filter, signal) {
-  return (await list("attendance", filter, signal)).map(mapMark);
+  return (await list("attendance", filter, signal))
+    .filter((x) => !x.class_sessions?.cancelled)
+    .map(mapMark);
 }
 export async function profileDetails(student, admin, signal) {
   const [attendance, history] = await Promise.all([
@@ -157,30 +163,48 @@ function noticeRows(rows) {
   return [...groups.values()];
 }
 export async function readDB(id, signal) {
-  const [us, profiles, bs, cs, attendance, posts, inbox, history, logs] =
-    await Promise.all([
-      list("users", undefined, signal),
-      list("student_profiles", undefined, signal),
-      list("branches", undefined, signal),
-      list("batches", undefined, signal),
-      readMarks(
-        (q) => q.or("date.eq." + iso() + ",student_id.eq." + id),
-        signal,
-      ),
-      list("announcements", undefined, signal),
-      list(
-        "messages",
-        (q) => q.or("master_id.eq." + id + ",student_id.eq." + id),
-        signal,
-      ),
-      list(
-        "belt_history",
-        (q) => q.eq("student_id", id),
-        signal,
-        "id,student_id,previous,grade,graded_on,reason,branch_name,batch_name,attended,reversed,created_at",
-      ),
-      activityPage(0, 5, signal),
-    ]);
+  const [
+    us,
+    profiles,
+    bs,
+    cs,
+    attendance,
+    posts,
+    inbox,
+    history,
+    logs,
+    sessions,
+    enrollments,
+  ] = await Promise.all([
+    list("users", undefined, signal),
+    list("student_profiles", undefined, signal),
+    list("branches", undefined, signal),
+    list("batches", undefined, signal),
+    readMarks((q) => q.or("date.eq." + iso() + ",student_id.eq." + id), signal),
+    list("announcements", undefined, signal),
+    list(
+      "messages",
+      (q) => q.or("master_id.eq." + id + ",student_id.eq." + id),
+      signal,
+    ),
+    list(
+      "belt_history",
+      (q) => q.eq("student_id", id),
+      signal,
+      "id,student_id,batch_id,previous,grade,graded_on,reason,instructors,branch_name,batch_name,attended,reversed,created_at",
+    ),
+    activityPage(0, 5, signal),
+    list(
+      "class_sessions",
+      (q) => q.or("day.gte." + iso() + ",origin.gte." + iso()),
+      signal,
+    ),
+    list("master_enrollments", undefined, signal).catch((error) => {
+      // During rollout, only a missing table can fall back to the old schema.
+      if (["PGRST205", "42P01"].includes(error.code)) return null;
+      throw error;
+    }),
+  ]);
   const profileMap = new Map(profiles.map((p) => [p.user_id, p]));
   const users = us.map((x) => {
     const p = profileMap.get(x.id) || {};
@@ -204,13 +228,24 @@ export async function readDB(id, signal) {
   if (
     !me ||
     !me.active ||
-    (me.role === 3 && !cs.some((b) => b.id === me.batch))
+    (me.role === 3 &&
+      (me.batch === undefined ||
+        (me.batch && !cs.some((b) => b.id === me.batch))))
   )
     throw Error(
       "This account is inactive or incomplete. Contact your administrator.",
     );
   const branches = bs.map(branchRow);
-  const batches = cs.map(batchRow);
+  const activeMembers = new Map();
+  for (const e of enrollments || []) {
+    if (e.ended) continue;
+    if (!activeMembers.has(e.batch_id)) activeMembers.set(e.batch_id, []);
+    activeMembers.get(e.batch_id).push(e.user_id);
+  }
+  const batches = cs.map(batchRow).map((b) => ({
+    ...b,
+    participants: activeMembers.get(b.id) || [],
+  }));
   const recent = (a, b) => b.created_at.localeCompare(a.created_at);
   const notices = noticeRows(posts.sort(recent));
   const messages = inbox.sort(recent).map(messageRow);
@@ -233,6 +268,7 @@ export async function readDB(id, signal) {
   ].sort((a, b) => b.at - a.at);
   return {
     branches,
+    enrollments,
     batches,
     users,
     attendance,
@@ -240,6 +276,7 @@ export async function readDB(id, signal) {
     messages,
     events,
     activity: [...logs, ...events.slice(0, 5)].sort((a, b) => b.at - a.at),
+    sessions,
     history: history.sort(recent),
   };
 }
@@ -260,6 +297,8 @@ export async function saveRow(query, collection) {
   return {
     update: (old) => {
       const prev = old[collection];
+      if (collection === "messages" && data.length > 1)
+        return { ...old, messages: [...data.map(messageRow), ...prev] };
       const rows = prev.some((x) => x.id === saved.id)
         ? prev.map((x) => (x.id === saved.id ? saved : x))
         : [saved, ...prev];
@@ -314,6 +353,22 @@ export function record(kind, id, v, actor) {
     }
     return saveRow(table.insert(notice).select(), "notices");
   }
+  if (kind === "Batch" && v.advanced)
+    return client
+      .rpc("save_masters_class", {
+        target: id || null,
+        campus: v.branch,
+        class_name: v.name,
+        instructors: v.masters,
+        weekdays: v.days,
+        common_time: v.time,
+        times: v.day_times || null,
+        members: v.advanced,
+        prior: v.prior,
+      })
+      .then(({ error }) => {
+        if (error) throw Error(error.message);
+      });
   if (kind === "Batch" || (kind === "Branch" && id)) {
     if (kind === "Batch" && Object.keys(v.moves || {}).length) {
       return client

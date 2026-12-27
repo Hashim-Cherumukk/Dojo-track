@@ -59,10 +59,15 @@ td svg {
   height: 18px;
   flex-shrink: 0;
 }
-button:hover,
-tr:has(td):hover,
-.row:hover {
-  background: #f7f8fb;
+@media (hover: hover) and (pointer: fine) {
+  :root[data-theme="light"]
+    :where(
+      button:enabled:not(.primary, .chosen):hover,
+      tr:has(td):hover,
+      .row:hover
+    ) {
+    background-color: #f7f8fb;
+  }
 }
 button:disabled {
   opacity: 0.5;
@@ -78,8 +83,10 @@ button:disabled {
   padding: 0 16px;
   box-shadow: 0 2px 3px #a80f2015;
 }
-.primary:hover {
-  background: #af192d;
+@media (hover: hover) and (pointer: fine) {
+  .primary:enabled:hover {
+    background: #af192d;
+  }
 }
 .primary svg:last-child:not(:first-child) {
   width: 15px;
@@ -385,7 +392,8 @@ section {
 .chart small {
   color: #515969;
 }
-i {
+.chart small > i,
+section > small > i {
   display: inline-block;
   width: 10px;
   height: 10px;
