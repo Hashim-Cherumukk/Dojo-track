@@ -79,14 +79,21 @@ export function Avatar({ x, refresh = 0 }) {
     const observer = new IntersectionObserver((entries) => {
       if (!entries[0].isIntersecting) return;
       observer.disconnect();
+      const file = x.id + ".webp";
       bucket()
-        .download(x.id + ".webp")
+        .list("", { search: file, limit: 1 })
+        .then(({ data, error }) => {
+          if (!live || (!error && !data?.some((item) => item.name === file)))
+            return { data: null };
+          return bucket().download(file);
+        })
         .then(({ data }) => {
           if (live && data) {
             url = URL.createObjectURL(data);
             set(url);
           }
-        });
+        })
+        .catch(() => {});
     });
     observer.observe(ref.current);
     return () => {

@@ -152,6 +152,15 @@ try {
           },
         ];
       }
+      if (path === "messages" && Array.isArray(req.postDataJSON()))
+        json = req
+          .postDataJSON()
+          .map((x, i) => ({
+            ...x,
+            id: "msg" + i,
+            created_at: new Date().toISOString(),
+            status: "unread",
+          }));
       if (path === "announcements" && req.method() === "POST") {
         const stamp = new Date().toISOString();
         json = req
@@ -408,6 +417,9 @@ try {
     }
     if (role === "student" || role === "master") {
       if (role === "student") {
+        await p.getByText("View schedule", { exact: true }).click();
+        await p.locator(".weekSlots strong").first().waitFor();
+        assert.equal(await p.locator(".weekSlots strong").count(), 7);
         await p.click('footer [title="My Training"]');
         await p.getByText(/Sensei One, Sensei Two/).waitFor();
         assert(
@@ -466,6 +478,10 @@ try {
       await p.fill("[name=body]", "Class question");
       await p.getByText("Send message", { exact: true }).click();
       await p.getByText("Class question", { exact: true }).waitFor();
+      await p.selectOption("[name=recipient]", "all");
+      await p.fill("[name=body]", "Question for both");
+      await p.getByText("Send message", { exact: true }).click();
+      await p.getByText("Question for both", { exact: true }).nth(1).waitFor();
       assert.equal(userReads(), 1);
     }
     if (role === "master") {
@@ -509,6 +525,9 @@ try {
       await p.waitForTimeout(500);
       await p.screenshot({ path: "/tmp/quick.png" });
       await p.click("footer [title=History]");
+      await p.selectOption(".studentReview select", "s");
+      await p.getByText("Best streak").waitFor();
+      await p.getByText("Back to classes").click();
       await p.locator(".logHeading").waitFor();
       await p.waitForTimeout(350);
       await p.screenshot({ path: "/tmp/history-mobile.png" });

@@ -1113,3 +1113,44 @@ dialog::backdrop {
     font-size: 36px;
   }
 }
+.weekSlots {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(80px, 100%), 1fr));
+  gap: 8px;
+  margin: 16px 0;
+}
+.weekSlots > div {
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 10px 4px;
+  text-align: center;
+  background: color-mix(in srgb, currentColor 3%, transparent);
+}
+.weekSlots strong {
+  display: block;
+  font-size: 16px;
+  font-variant-numeric: tabular-nums;
+}
+.studentReview,
+.studentReview label {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.studentReview label,
+.studentReview select {
+  flex: 1;
+  min-width: 0;
+  max-width: 100%;
+}
+.studentReview select {
+  flex-basis: 180px;
+}
+[data-theme="dark"] .profileSheet button.bare[title="Close"] {
+  background: #303c50;
+  color: #fff;
+}
+[data-theme="dark"] .profileSheet button.bare[title="Close"]:hover {
+  background: #465875;
+}

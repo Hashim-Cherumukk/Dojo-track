@@ -281,6 +281,8 @@ export async function saveRow(query, collection) {
   return {
     update: (old) => {
       const prev = old[collection];
+      if (collection === "messages" && data.length > 1)
+        return { ...old, messages: [...data.map(messageRow), ...prev] };
       const rows = prev.some((x) => x.id === saved.id)
         ? prev.map((x) => (x.id === saved.id ? saved : x))
         : [saved, ...prev];

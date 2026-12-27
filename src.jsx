@@ -719,6 +719,7 @@ function App({ id, db, exit, reload, commit }) {
     messages,
     activity,
   } = scope(db, u);
+  const recipients = masters.filter((m) => m.active);
   const unread = messages.filter((x) => x.status === "Unread").length,
     now = attendance.filter((x) => x.date === today),
     groups = r ? batches : branches;
@@ -1106,7 +1107,7 @@ function App({ id, db, exit, reload, commit }) {
                 <div>Master {team(b, masters)}</div>
               </div>
             )}
-            <button onClick={() => go("Classes")}>
+            <button onClick={() => go("Class & Attendance")}>
               View schedule <ChevronRight />
             </button>
           </section>
@@ -1122,14 +1123,24 @@ function App({ id, db, exit, reload, commit }) {
     if (!b) return <section>Waiting for a batch assignment.</section>;
     return (
       <section>
-        <h2>
-          {b.name}
-          {!b.day_times && " · " + b.time}
-        </h2>
-        <p>{b.day_times ? scheduleLabel(b) : b.days.join(" · ")}</p>
-        <p>
-          Master {team(b, masters)} · {branches[0].name}
-        </p>
+        <div className="between">
+          <h2>Weekly schedule</h2>
+          <CalendarDays />
+        </div>
+        <b>
+          {b.name} · {branches[0]?.name}
+        </b>
+        <p>Master {team(b, masters)}</p>
+        <div className="weekSlots">
+          {days
+            .filter((day) => b.days.includes(day))
+            .map((day) => (
+              <div key={day}>
+                <small>{day}</small>
+                <strong>{classTime(b, day)?.slice(0, 5)}</strong>
+              </div>
+            ))}
+        </div>
         {db.sessions
           .filter(
             (c) =>
@@ -1275,7 +1286,7 @@ function App({ id, db, exit, reload, commit }) {
         return (
           <ClassHistory
             busy={saving}
-            {...{ batches, masters, save }}
+            {...{ batches, masters, students, save }}
             revision={db.revision}
             start={(c) => {
               go("Attendance");
@@ -1325,16 +1336,21 @@ function App({ id, db, exit, reload, commit }) {
                     e.preventDefault();
                     const form = e.currentTarget,
                       v = Object.fromEntries(new FormData(form));
+                    const payload = (master_id) => ({
+                      category: v.category,
+                      message_text: v.body,
+                      student_id: id,
+                      master_id,
+                    });
                     save("Message sent", () =>
                       saveRow(
                         client
                           .from("messages")
-                          .insert({
-                            category: v.category,
-                            message_text: v.body,
-                            student_id: id,
-                            master_id: v.recipient,
-                          })
+                          .insert(
+                            v.recipient === "all"
+                              ? recipients.map((m) => payload(m.id))
+                              : payload(v.recipient),
+                          )
                           .select(),
                         "messages",
                       ),
@@ -1348,16 +1364,23 @@ function App({ id, db, exit, reload, commit }) {
                     <select
                       name="recipient"
                       required
-                      defaultValue={masters.length === 1 ? masters[0].id : ""}
+                      defaultValue={
+                        recipients.length === 1 ? recipients[0].id : ""
+                      }
                     >
                       <option value="">Choose a Master</option>
-                      {masters
-                        .filter((m) => m.active)
-                        .map((m) => (
-                          <option key={m.id} value={m.id}>
-                            {m.name}
-                          </option>
-                        ))}
+                      {recipients.length > 1 && (
+                        <option value="all">
+                          {recipients.length === 2
+                            ? "Both Masters"
+                            : "All Masters"}
+                        </option>
+                      )}
+                      {recipients.map((m) => (
+                        <option key={m.id} value={m.id}>
+                          {m.name}
+                        </option>
+                      ))}
                     </select>
                   </label>
                   <label>
@@ -1374,7 +1397,12 @@ function App({ id, db, exit, reload, commit }) {
                     </select>
                   </label>
                   <textarea name="body" required placeholder="Your message" />
-                  <button className="primary">Send message</button>
+                  <button
+                    disabled={saving || !recipients.length}
+                    className="primary"
+                  >
+                    Send message
+                  </button>
                 </form>
               </section>
             )}
