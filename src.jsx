@@ -18,6 +18,7 @@ import {
   Photo,
   Avatar,
   setPhoto,
+  clearPhotos,
   History,
   StudentCard,
   Bulk,
@@ -540,12 +541,23 @@ function Portal() {
     if (!id) return;
     reload();
     const focus = () => {
-      if (!request.current && Date.now() - last.current > 15000) reload();
+      if (
+        document.visibilityState === "visible" &&
+        navigator.onLine &&
+        !request.current &&
+        Date.now() - last.current > 60000
+      )
+        reload();
     };
     window.addEventListener("focus", focus);
+    window.addEventListener("online", focus);
+    document.addEventListener("visibilitychange", focus);
     return () => {
       version.current++;
       request.current?.abort();
+      clearPhotos();
+      window.removeEventListener("online", focus);
+      document.removeEventListener("visibilitychange", focus);
       window.removeEventListener("focus", focus);
     };
   }, [id]);
@@ -2258,8 +2270,14 @@ function Directory({
   r,
 }) {
   const [limit, more] = useState(30);
-  let [f, F] = useState({}),
-    student = kind === "Student",
+  const sentinel = React.useRef(null);
+  const [f, setFilters] = useState({});
+  const F = (next) => {
+    more(30);
+    setFilters(next);
+  };
+  const deferred = React.useDeferredValue(f);
+  let student = kind === "Student",
     cred = kind === "Credential";
   const filter = (k, label, options) => (
     <select
@@ -2276,7 +2294,7 @@ function Directory({
     </select>
   );
   const rows = list.filter((x) =>
-    Object.entries(f).every(
+    Object.entries(deferred).every(
       ([k, v]) =>
         !v ||
         (k === "q"
@@ -2289,6 +2307,27 @@ function Directory({
             : x[k] === v),
     ),
   );
+  React.useEffect(() => {
+    if (
+      !student ||
+      !sentinel.current ||
+      limit >= rows.length ||
+      !window.IntersectionObserver ||
+      f !== deferred
+    )
+      return;
+    const observer = new IntersectionObserver(
+      ([entry]) => {
+        if (entry.isIntersecting) {
+          observer.disconnect();
+          more((n) => (n === limit ? n + 30 : n));
+        }
+      },
+      { rootMargin: "240px" },
+    );
+    observer.observe(sentinel.current);
+    return () => observer.disconnect();
+  }, [student, limit, rows.length, f, deferred]);
   return (
     <section>
       <div className="flex flex-wrap gap-2 mb-4">
@@ -2384,7 +2423,11 @@ function Directory({
         ),
       )}
       {rows.length > limit && (
-        <button className="link w-full" onClick={() => more((n) => n + 30)}>
+        <button
+          ref={sentinel}
+          className="link w-full"
+          onClick={() => more((n) => n + 30)}
+        >
           Show more · {limit} of {rows.length}
         </button>
       )}

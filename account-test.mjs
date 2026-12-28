@@ -11,7 +11,10 @@ const browser = await chromium.launch({
   args: ["--no-sandbox"],
 });
 try {
-  for (const role of ["main_admin", "branch_admin", "master", "student"]) {
+  const large = process.argv.includes("--directory");
+  for (const role of large
+    ? ["branch_admin"]
+    : ["main_admin", "branch_admin", "master", "student"]) {
     const p = await browser.newPage({
       serviceWorkers: "block",
       viewport: { width: 390, height: 844 },
@@ -155,6 +158,19 @@ try {
           reversed: true,
         },
       );
+    const photoReads = [];
+    if (large)
+      for (let n = 0; n < 500; n++) {
+        tables.users.push({
+          ...tables.users[3],
+          id: "test" + n,
+          name: "Member " + n,
+        });
+        tables.student_profiles.push({
+          ...tables.student_profiles[0],
+          user_id: "test" + n,
+        });
+      }
     const reads = [];
     let promoted = false,
       saved = false,
@@ -172,8 +188,15 @@ try {
 
       const req = route.request(),
         path = new URL(req.url()).pathname.split("/").pop();
-      if (req.method() === "GET" && path in tables)
+      if (req.method() === "GET" && (path in tables || path === "dojo_home"))
         reads.push(new URL(req.url()));
+      if (path === "dojo-avatars" && req.method() === "POST") {
+        photoReads.push(req.postDataJSON().search);
+        return route.fulfill({
+          json: [],
+          headers: { "access-control-allow-origin": "*" },
+        });
+      }
       if (path === "logout")
         logouts.push(new URL(req.url()).searchParams.get("scope"));
       if (path === "logout")
@@ -187,6 +210,25 @@ try {
           : path === "user"
             ? user
             : tables[path] || {};
+      if (path === "users" && req.method() === "GET") {
+        assert(
+          new URL(req.url()).searchParams
+            .get("select")
+            .includes("student_profiles("),
+        );
+        json = tables.users.map((u) => ({
+          ...u,
+          student_profiles:
+            tables.student_profiles.find((p) => p.user_id === u.id) || null,
+        }));
+      }
+      if (path === "dojo_home")
+        json = {
+          branches: tables.branches,
+          batches: tables.batches,
+          enrollments: tables.master_enrollments,
+          logs: tables.activity_log,
+        };
       if (
         (path === "messages" || path === "batches") &&
         req.method() === "POST"
@@ -403,13 +445,42 @@ try {
           q.searchParams.get("or")?.includes("student_id.eq."),
       ),
     );
+    assert.equal(
+      reads.filter((q) => q.pathname.endsWith("/dojo_home")).length,
+      1,
+    );
     assert(
-      reads.some(
-        (q) =>
-          q.pathname.endsWith("/activity_log") &&
-          q.searchParams.get("limit") === "5",
+      !reads.some((q) =>
+        /\/(student_profiles|branches|batches|activity_log|master_enrollments)$/.test(
+          q.pathname,
+        ),
       ),
     );
+    await p.evaluate(() => window.dispatchEvent(new Event("focus")));
+    if (large) {
+      const openStudents = () => p.click("footer [title=Students]");
+      await openStudents();
+      const rows = p.locator(".personRow");
+      await rows.nth(29).waitFor();
+      assert.equal(await rows.count(), 30);
+      await p.getByText(/Show more ·/).scrollIntoViewIfNeeded();
+      await rows.nth(59).waitFor();
+      await p.getByPlaceholder("Search students").fill("Member 499");
+      await p.getByText("Member 499", { exact: true }).waitFor();
+      assert.equal(await rows.count(), 1);
+      await p.click("footer [title=Dashboard]");
+      await openStudents();
+      await rows.nth(29).waitFor();
+      await p.waitForTimeout(350);
+      assert(photoReads.length > 0);
+      assert.equal(photoReads.length, new Set(photoReads).size);
+      console.log(
+        "501 students, scroll, search, photo deduplication passed",
+        photoReads.length,
+      );
+      await p.close();
+      continue;
+    }
     if (role === "branch_admin") {
       await p.waitForTimeout(2150);
       assert.equal(await p.locator(".installBanner").count(), 0);

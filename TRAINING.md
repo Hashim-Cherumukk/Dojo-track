@@ -83,3 +83,13 @@ Open a person in Masters or Students to manage rank and access. Reversed promoti
 Apply [message-actions.sql](supabase/message-actions.sql) once after teams.sql, alongside this frontend release. Refresh existing tabs and installed apps after deployment. Older builds cannot reply or resolve once the direct update grant is removed. No Edge Function change is needed.
 
 Student broadcasts use one send ID. For existing records the migration groups identical messages from the same student with the same category and exact timestamp. Once any recipient resolves a conversation the original shared text is locked. Other Masters retain control of their own unresolved replies. Deletion clears the selected text and preserves a placeholder.
+
+## Dashboard performance
+
+Apply [home.sql](supabase/home.sql) once after masters.sql. The stable function uses the signed-in caller's existing table privileges and RLS. Before PostgREST sees the function the frontend falls back to separate reads. No changes to Auth or Edge Functions.
+
+A typical initial snapshot uses seven data requests before additional pagination, authentication, photos or analytics. Users and student profiles share one embedded query. The snapshot still fetches the full visible roster for counts, search, promotions and attendance. The directory renders 30 rows at a time and loads another group near the end. Photos share up to 120 in-memory entries per session for one minute. Focus refreshes wait for a snapshot at least a minute old. Pull down to refresh sooner.
+
+Run npm run test:accounts before node account-test.mjs --directory. The second test reuses the simulated build and checks incremental rendering, search and repeated photo reads.
+
+For an optional multi-connection test, install pg as a development-only test dependency and put PostgreSQL initdb and pg_ctl on PATH. Run node policy-test.mjs --parallel as a non-root user on Linux. It initializes a temporary database with network listening disabled, runs synthetic fixtures, then races eight independent sessions on an initial save and an edit. Each round expects one accepted revision and seven PT409 conflicts. This is a concurrency check, not a production capacity benchmark.

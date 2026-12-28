@@ -1,7 +1,10 @@
 import { PGlite } from "@electric-sql/pglite";
 import { readFileSync } from "node:fs";
 import assert from "node:assert/strict";
-const db = new PGlite();
+const parallel = process.argv.includes("--parallel")
+  ? await import("./concurrent-test.mjs")
+  : null;
+const db = parallel ? await parallel.start() : new PGlite();
 await db.exec(
   "create role service_role;create role anon; create role authenticated;create schema auth;create table auth.users(id uuid primary key,email text,email_confirmed_at timestamptz,encrypted_password text,deleted_at timestamptz);create function auth.uid() returns uuid language sql as $$ select current_setting('test.uid')::uuid $$;grant usage on schema auth to authenticated",
 );
@@ -570,7 +573,7 @@ assert.equal(await gradeNow(), before);
 console.log(
   "Same-day grading, direct rank, permissions and ordered undo passed",
 );
-// Synthetic bulk run in disposable PGlite only.
+// Synthetic bulk run in disposable databases only.
 await db.exec(`reset role;
 create temporary table sample as select gen_random_uuid() as uid, i from generate_series(1,500) i;
 insert into auth.users(id) select uid from sample;
@@ -741,4 +744,29 @@ assert(
 await as(8);
 await count("belt_history where reversed or reason='Correction'", 0);
 console.log("Local class control and private corrections passed");
-await db.close();
+await db.exec("reset role");
+await db.exec(readFileSync("supabase/home.sql", "utf8"));
+await db.exec("set role anon");
+await assert.rejects(db.query("select dojo_home()"));
+for (const actor of [0, 1, 2, 3, 8]) {
+  await as(actor);
+  const snapshot = (await db.query("select dojo_home() as home")).rows[0].home;
+  for (const [key, table] of Object.entries({
+    branches: "branches",
+    batches: "batches",
+    enrollments: "master_enrollments",
+    logs: "activity_log",
+  })) {
+    const order = key === "logs" ? "created_at desc,id limit 5" : "id";
+    const direct = (
+      await db.query("select id from " + table + " order by " + order)
+    ).rows;
+    assert.deepEqual(
+      snapshot[key].map((row) => row.id),
+      direct.map((row) => row.id),
+    );
+  }
+}
+console.log("Home matches RLS for all roles, anonymous access denied");
+if (parallel) await parallel.race({ db, id, as, branchLesson, lessonBatch });
+else await db.close();
