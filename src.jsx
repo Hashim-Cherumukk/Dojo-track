@@ -811,6 +811,11 @@ function App({ id, db, exit, reload, commit }) {
         : key === personalFilter);
   const trainingRows = personalMarks.filter((m) => matchesTraining(m.batch));
   const recipients = masters.filter((m) => m.active);
+  const messageGroups = new Map();
+  for (const m of messages) {
+    if (!messageGroups.has(m.send_id)) messageGroups.set(m.send_id, []);
+    messageGroups.get(m.send_id).push(m);
+  }
   const unread = messages.filter((x) => x.status === "Unread").length,
     now = attendance.filter((x) => x.date === today),
     groups = r ? batches : branches;
@@ -1557,9 +1562,11 @@ function App({ id, db, exit, reload, commit }) {
                     e.preventDefault();
                     const form = e.currentTarget,
                       v = Object.fromEntries(new FormData(form));
+                    const send_id = crypto.randomUUID();
                     const payload = (master_id) => ({
+                      send_id,
                       category: v.category,
-                      message_text: v.body,
+                      message_text: v.body.trim(),
                       student_id: id,
                       master_id,
                     });
@@ -1629,69 +1636,19 @@ function App({ id, db, exit, reload, commit }) {
             )}
             {!messages.length && "No messages yet."}
             {messages.map((x) => (
-              <section key={x.id}>
-                <div className="between">
-                  <b>{isMaster ? name(students, x.student) : x.category}</b>
-                  <span className="pill">{x.status}</span>
-                </div>
-                <small>
-                  {isMaster
-                    ? x.category + " · "
-                    : name(masters, x.master) + " · "}
-                  {fmt(x.date)}
-                </small>
-                <p className="my-3">{x.body}</p>
-                {x.reply && <b>Reply · {x.reply}</b>}
-                {isMaster && x.status !== "Resolved" && (
-                  <form
-                    onSubmit={(e) => {
-                      e.preventDefault();
-                      const form = e.currentTarget;
-                      save("Reply sent", () =>
-                        saveRow(
-                          client
-                            .from("messages")
-                            .update({
-                              reply_text: form.elements.reply.value,
-                              status: "replied",
-                            })
-                            .eq("id", x.id)
-                            .select(),
-                          "messages",
-                        ),
-                      ).then((ok) => {
-                        if (ok) form.reset();
-                      });
-                    }}
-                  >
-                    <textarea
-                      required
-                      name="reply"
-                      placeholder="Write a reply"
-                    />
-                    <div className="flex gap-2">
-                      <button className="primary">Reply</button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          save("Message resolved", () =>
-                            saveRow(
-                              client
-                                .from("messages")
-                                .update({ status: "resolved" })
-                                .eq("id", x.id)
-                                .select(),
-                              "messages",
-                            ),
-                          );
-                        }}
-                      >
-                        Mark Resolved
-                      </button>
-                    </div>
-                  </form>
-                )}
-              </section>
+              <Conversation
+                key={x.id}
+                x={x}
+                master={isMaster}
+                sender={
+                  isMaster ? name(students, x.student) : name(masters, x.master)
+                }
+                group={
+                  isMaster || !x.send_id ? [x] : messageGroups.get(x.send_id)
+                }
+                save={save}
+                busy={saving}
+              />
             ))}
           </>
         );
@@ -2095,6 +2052,175 @@ function App({ id, db, exit, reload, commit }) {
         </div>
       )}
     </div>
+  );
+}
+function Conversation({ x, master, sender, group, save, busy }) {
+  const ask = useConfirm();
+  const [editing, setEditing] = useState(null);
+  const subject = master ? "reply" : "message",
+    text = master ? x.reply : x.body;
+  const broadcast = !master && group.length > 1;
+  const locked =
+    x.status === "Resolved" ||
+    (!master && group.some((m) => m.status === "Resolved"));
+  const editable =
+    !locked && (master ? !!x.reply && !x.reply_deleted : !x.message_deleted);
+  const write = (operation, content = null) => {
+    const title =
+      operation === "resolve"
+        ? "Message resolved"
+        : operation === "reply"
+          ? "Reply sent"
+          : (master ? "Reply" : "Message") +
+            (operation === "delete" ? " deleted" : " updated");
+    return save(title, async () => {
+      const data = await rpc("change_message", {
+        target: x.id,
+        operation,
+        content,
+        expected: editing?.revision ?? x.revision,
+      });
+      return saveRow({ data }, "messages");
+    }).then((ok) => {
+      if (ok) setEditing(null);
+    });
+  };
+  return (
+    <section className="noticeCard messageCard">
+      <div className="between">
+        <b>{master ? sender : x.category}</b>
+        <span className="pill">{x.status}</span>
+      </div>
+      <small>
+        {master ? x.category : sender} · {fmt(x.date)}
+      </small>
+      {editable && !editing && (
+        <details
+          className="noticeActions"
+          name="message-actions"
+          onBlur={(e) => {
+            if (!e.currentTarget.contains(e.relatedTarget))
+              e.currentTarget.open = false;
+          }}
+          onKeyDown={(e) => {
+            if (e.key === "Escape") {
+              e.currentTarget.open = false;
+              e.currentTarget.querySelector("summary").focus();
+            }
+          }}
+        >
+          <summary aria-label={master ? "Reply actions" : "Message actions"}>
+            •••
+          </summary>
+          <div
+            className="noticeOptions"
+            onMouseDown={(e) => e.preventDefault()}
+          >
+            <button onClick={() => setEditing({ text, revision: x.revision })}>
+              Edit {subject}
+            </button>
+            <button
+              className="danger"
+              onClick={async (e) => {
+                e.currentTarget.closest("details").open = false;
+                if (
+                  await ask(
+                    "Delete " + subject + "?",
+                    broadcast
+                      ? "Remove this message for all recipients? Each conversation will keep a deletion notice."
+                      : "The text will be removed for both people. A deletion notice will remain.",
+                    "Delete " + subject,
+                    { danger: true },
+                  )
+                )
+                  write("delete");
+              }}
+            >
+              Delete {subject}
+            </button>
+          </div>
+        </details>
+      )}
+      <p className="my-3">
+        {x.message_deleted ? <em>This message was deleted</em> : x.body}
+        {x.message_edited && <small> · Edited</small>}
+      </p>
+      {(x.reply || x.reply_deleted) && (
+        <div className="messageReply">
+          <b>Reply</b>
+          <p>
+            {x.reply_deleted ? <em>This reply was deleted</em> : x.reply}
+            {x.reply_edited && <small> · Edited</small>}
+          </p>
+        </div>
+      )}
+      {broadcast && (
+        <small>
+          {locked
+            ? "Shared message locked because a conversation was resolved."
+            : !x.message_deleted
+              ? "Changes apply to all " + group.length + " recipients."
+              : null}
+        </small>
+      )}
+      {editable && editing && (
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            write("edit", editing.text.trim());
+          }}
+        >
+          <label>
+            Edit {subject}
+            <textarea
+              autoFocus
+              required
+              value={editing.text}
+              onChange={(e) => setEditing({ ...editing, text: e.target.value })}
+            />
+          </label>
+          <div className="flex gap-2">
+            <button type="button" onClick={() => setEditing(null)}>
+              Cancel
+            </button>
+            <button
+              disabled={
+                busy || !editing.text.trim() || editing.text.trim() === text
+              }
+              className="primary"
+            >
+              Save changes
+            </button>
+          </div>
+        </form>
+      )}
+      {master && !locked && !editing && (
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            write("reply", e.currentTarget.elements.reply.value.trim());
+          }}
+        >
+          {!x.reply && !x.reply_deleted && !x.message_deleted && (
+            <textarea name="reply" placeholder="Write a reply" required />
+          )}
+          <div className="flex gap-2">
+            {!x.reply && !x.reply_deleted && !x.message_deleted && (
+              <button disabled={busy} className="primary">
+                Reply
+              </button>
+            )}
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => write("resolve")}
+            >
+              Mark Resolved
+            </button>
+          </div>
+        </form>
+      )}
+    </section>
   );
 }
 function Badge({ x }) {

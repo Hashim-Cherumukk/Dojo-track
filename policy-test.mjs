@@ -282,6 +282,43 @@ await db.exec(
 );
 await as(9);
 await count("messages", 1);
+await db.exec("reset role");
+await db.exec(readFileSync("supabase/message-actions.sql", "utf8"));
+await as(8);
+await db.exec(
+  `insert into messages(send_id,student_id,master_id,category,message_text) values (${id(42)},${id(8)},${id(3)},'General','One'),(${id(42)},${id(8)},${id(9)},'General','One')`,
+);
+const msgKey = (
+  await db.query(
+    `select id from messages where send_id=${id(42)} and master_id=${id(9)}`,
+  )
+).rows[0].id;
+const changeMsg = (op, v) =>
+  db.query(`select * from change_message('${msgKey}','${op}','Edited',${v})`);
+assert.equal((await changeMsg("edit", 0)).rows.length, 2);
+await assert.rejects(changeMsg("delete", 0));
+await as(3);
+await assert.rejects(changeMsg("edit", 1));
+await as(9);
+await assert.rejects(db.exec("update messages set message_text='Invalid'"));
+await assert.rejects(db.exec("delete from messages"));
+await changeMsg("reply", 1);
+assert.equal((await changeMsg("edit", 2)).rows[0].reply_edited, true);
+assert.equal((await changeMsg("delete", 3)).rows[0].reply_text, null);
+await as(8);
+assert.equal(
+  (await changeMsg("delete", 4)).rows.filter(
+    (m) => m.message_deleted && !m.message_text,
+  ).length,
+  2,
+);
+await as(9);
+await changeMsg("resolve", 5);
+await assert.rejects(changeMsg("reply", 6));
+await as(8);
+await assert.rejects(changeMsg("edit", 6));
+await as(9);
+console.log("Message ownership, broadcast, revision and reply checks passed");
 const remove = (a, t, n, k = "Student") =>
   db.exec(`select remove_unused(${id(a)},'${k}',${id(t)},'${n}')`);
 await assert.rejects(remove(1, 10, "Unused"));

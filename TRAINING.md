@@ -77,3 +77,9 @@ Apply [masters.sql](supabase/masters.sql) once in the Supabase SQL Editor after 
 After required-dan.sql, run [branch-attendance.sql](supabase/branch-attendance.sql) in the Supabase SQL Editor before releasing this frontend. No Edge Function changes are required. Verify a Branch Admin can record attendance in their own student and Masters batches and can edit, cancel and delete classes. Confirm another dojo's batches remain inaccessible. Main Admin navigation stays unchanged.
 
 Open a person in Masters or Students to manage rank and access. Reversed promotions and corrections remain available for admin review and are excluded from personal timelines.
+
+## Message controls
+
+Apply [message-actions.sql](supabase/message-actions.sql) once after teams.sql, alongside this frontend release. Refresh existing tabs and installed apps after deployment. Older builds cannot reply or resolve once the direct update grant is removed. No Edge Function change is needed.
+
+Student broadcasts use one send ID. For existing records the migration groups identical messages from the same student with the same category and exact timestamp. Once any recipient resolves a conversation the original shared text is locked. Other Masters retain control of their own unresolved replies. Deletion clears the selected text and preserves a placeholder.

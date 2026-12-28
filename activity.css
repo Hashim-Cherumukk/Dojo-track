@@ -1600,3 +1600,23 @@ button.batchCard:hover {
     width: 100%;
   }
 }
+.messageCard:has(.noticeActions) > .between {
+  padding-right: 46px;
+}
+.messageCard p {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.messageCard em {
+  color: var(--muted);
+}
+.messageReply {
+  border-left: 3px solid var(--red);
+  padding: 6px 12px;
+  margin-block: 12px;
+  background: color-mix(in srgb, var(--muted) 7%, transparent);
+  border-radius: 0 8px 8px 0;
+}
+.messageCard form {
+  margin-top: 14px;
+}

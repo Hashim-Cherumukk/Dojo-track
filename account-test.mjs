@@ -207,6 +207,21 @@ try {
           created_at: new Date().toISOString(),
           status: "unread",
         }));
+      if (path === "messages" && req.method() === "POST")
+        tables.messages.push(...json);
+      if (path === "change_message") {
+        const { target, operation, content } = req.postDataJSON();
+        const sent = tables.messages.find((m) => m.id === target);
+        json = tables.messages
+          .filter((m) => m.send_id === sent.send_id)
+          .map((m) =>
+            Object.assign(m, {
+              message_text: content || "",
+              message_deleted: operation === "delete",
+              message_edited: operation === "edit",
+            }),
+          );
+      }
       if (path === "announcements" && req.method() === "POST") {
         const stamp = new Date().toISOString();
         json = req
@@ -549,6 +564,18 @@ try {
       await p.fill("[name=body]", "Question for both");
       await p.getByText("Send message", { exact: true }).click();
       await p.getByText("Question for both", { exact: true }).nth(1).waitFor();
+      const firstMsg = p.locator(".messageCard").first();
+      await firstMsg.getByLabel("Message actions").click();
+      await firstMsg.getByText("Edit message").click();
+      await firstMsg.locator("textarea").fill("Revised question");
+      await firstMsg.getByText("Save changes").click();
+      await p.getByText("Revised question").nth(1).waitFor();
+      assert.equal(await p.locator(".messageCard").count(), 3);
+      await firstMsg.getByLabel("Message actions").click();
+      await firstMsg.getByText("Delete message").click();
+      await p.locator(".decisionBtns").getByText("Delete message").click();
+      await p.getByText("This message was deleted").nth(1).waitFor();
+      assert.equal(await p.getByLabel("Message actions").count(), 1);
       assert.equal(userReads(), 1);
     }
     if (role === "master") {
