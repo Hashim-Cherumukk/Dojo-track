@@ -109,6 +109,14 @@ try {
           : [],
     };
     if (role === "master") {
+      tables.belt_history.push({
+        id: "legacy",
+        student_id: "m",
+        grade: 10,
+        reason: "Default rank",
+        graded_on: "2025-01-01",
+        created_at: new Date().toISOString(),
+      });
       tables.master_enrollments.push({
         id: "e",
         batch_id: "advanced",
@@ -545,7 +553,15 @@ try {
     }
     if (role === "master") {
       await p.locator(".masterNext button").click();
-      await p.selectOption("[aria-label='Training class']", "masters");
+      await p
+        .locator(".step b")
+        .filter({ hasText: /^2025-01-01$/ })
+        .first()
+        .waitFor();
+      assert.equal(
+        await p.getByLabel("My attendance", { exact: true }).count(),
+        0,
+      );
       await p.locator(".weekSlots").waitFor();
       await p.getByText("Best streak").waitFor();
       assert(

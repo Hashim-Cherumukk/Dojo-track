@@ -778,10 +778,30 @@ function App({ id, db, exit, reload, commit }) {
         })),
     ),
   ];
-  const [personalFilter, setPersonalFilter] = useState("");
+  const [selectedTraining, setPersonalFilter] = useState("");
   const personalIds = new Set(
     enrollments.filter((e) => e.user_id === id).map((e) => e.batch_id),
   );
+  const myClasses = personalBatches.filter((b) => personalIds.has(b.id));
+  const hasStudentHistory = personalMarks.some(
+    (m) => !personalIds.has(m.batch),
+  );
+  const pastMasterClass = personalMarks.some(
+    (m) => personalIds.has(m.batch) && !myClasses.some((b) => b.id === m.batch),
+  );
+  const choices = [];
+  if (hasStudentHistory && (myClasses.length || pastMasterClass)) {
+    choices.push(
+      ["students", "When I was a student"],
+      ["masters", "As a Master"],
+    );
+  }
+  if (myClasses.length > 1 || (myClasses.length && pastMasterClass)) {
+    choices.push(...myClasses.map((b) => [b.id, b.name]));
+  }
+  const personalFilter = choices.some(([key]) => key === selectedTraining)
+    ? selectedTraining
+    : "";
   const matchesTraining = (key) =>
     !personalFilter ||
     (personalFilter === "masters"
@@ -1427,23 +1447,23 @@ function App({ id, db, exit, reload, commit }) {
         if (isMaster)
           return (
             <>
-              <section className="between trainingFilter">
-                <h2>Personal training</h2>
-                <select
-                  aria-label="Training class"
-                  value={personalFilter}
-                  onChange={(e) => setPersonalFilter(e.target.value)}
-                >
-                  <option value="">All training</option>
-                  <option value="students">Student training</option>
-                  <option value="masters">Masters training</option>
-                  {personalBatches.map((b) => (
-                    <option value={b.id} key={b.id}>
-                      {b.name}
-                    </option>
-                  ))}
-                </select>
-              </section>
+              {choices.length > 0 && (
+                <label className="between trainingFilter mb-4">
+                  My attendance
+                  <select
+                    aria-label="My attendance"
+                    value={personalFilter}
+                    onChange={(e) => setPersonalFilter(e.target.value)}
+                  >
+                    <option value="">All my training</option>
+                    {choices.map(([key, label]) => (
+                      <option key={key} value={key}>
+                        {label}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
               <div className="studentPair trainingPair">
                 {progressCard(true, trainingRows)}
                 <section>

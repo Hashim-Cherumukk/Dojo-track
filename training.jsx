@@ -266,7 +266,8 @@ export function History({ x, db, save, canUndo = false, audit = false }) {
       {items.map((h, i) => (
         <div className="step" key={h.id}>
           <b>
-            {h.graded_on} · {h.reason}
+            {h.graded_on}
+            {h.reason && h.reason !== "Default rank" && " · " + h.reason}
             {h.reversed ? " (reversed)" : ""}
           </b>
           <div className="tools">
