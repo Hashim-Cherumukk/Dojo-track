@@ -218,6 +218,9 @@ try {
             Object.assign(m, {
               message_text: content || "",
               message_deleted: operation === "delete",
+              ...(operation === "delete" && m.id === "msg0"
+                ? { status: "replied", reply_deleted: true }
+                : {}),
               message_edited: operation === "edit",
             }),
           );
@@ -575,6 +578,26 @@ try {
       await firstMsg.getByText("Delete message").click();
       await p.locator(".decisionBtns").getByText("Delete message").click();
       await p.getByText("This message was deleted").nth(1).waitFor();
+      await p.getByText("This reply was deleted").waitFor();
+      for (const width of [320, 390]) {
+        await p.setViewportSize({ width, height: 844 });
+        const placeholders = await p
+          .locator(".messageCard em")
+          .evaluateAll((nodes) =>
+            nodes.map((node) => {
+              const box = node.getBoundingClientRect(),
+                card = node.closest(".messageCard").getBoundingClientRect();
+              return (
+                getComputedStyle(node).position === "static" &&
+                box.width > 80 &&
+                box.left >= card.left &&
+                box.right <= card.right &&
+                box.bottom <= card.bottom
+              );
+            }),
+          );
+        assert.deepEqual(placeholders, [true, true, true]);
+      }
       assert.equal(await p.getByLabel("Message actions").count(), 1);
       assert.equal(userReads(), 1);
     }

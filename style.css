@@ -256,7 +256,7 @@ header {
   justify-content: center;
   font-size: 13px;
 }
-em {
+header button > em:empty {
   position: absolute;
   right: 4px;
   top: 4px;
