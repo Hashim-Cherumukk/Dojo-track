@@ -71,3 +71,9 @@ Apply [masters.sql](supabase/masters.sql) once in the Supabase SQL Editor after 
 - Instructors use Attendance and History for classes they teach. Open a participant in History for their profile, belt history and promotion options. My Training shows only the signed-in Master's records. The belt timeline covers the entire career across classes.
 - The notice menu deletes the whole announcement, including direct recipient copies. The linked class remains scheduled. The sender, the dojo admin for a local notice, or the Main Admin can delete it. A dojo admin cannot delete global announcements.
 - Verify with test accounts in a staging project before release. Check that ending enrollment removes future classes, that past marks remain visible, and that a different dojo cannot access or manage them.
+
+## Branch attendance and profiles
+
+After required-dan.sql, run [branch-attendance.sql](supabase/branch-attendance.sql) in the Supabase SQL Editor before releasing this frontend. No Edge Function changes are required. Verify a Branch Admin can record attendance in their own student and Masters batches and can edit, cancel and delete classes. Confirm another dojo's batches remain inaccessible. Main Admin navigation stays unchanged.
+
+Open a person in Masters or Students to manage rank and access. Reversed promotions and corrections remain available for admin review and are excluded from personal timelines.

@@ -137,6 +137,16 @@ try {
         name: "Dan group",
         masters_class: true,
       });
+    if (role === "student")
+      tables.belt_history.push(
+        { ...tables.belt_history[0], id: "correction", reason: "Correction" },
+        {
+          ...tables.belt_history[0],
+          id: "reversed",
+          reason: "Promotion",
+          reversed: true,
+        },
+      );
     const reads = [];
     let promoted = false,
       saved = false,
@@ -470,6 +480,7 @@ try {
         assert.equal(await p.locator(".weekSlots strong").count(), 7);
         await p.click('footer [title="My Training"]');
         await p.getByText(/Sensei One, Sensei Two/).waitFor();
+        assert.equal(await p.locator(".timeline .step").count(), 1);
         assert(
           !(await p.locator(".timeline").innerText()).includes("Private actor"),
         );
@@ -639,8 +650,19 @@ try {
       await p.getByLabel("Exit fullscreen").click();
     }
     if (role === "branch_admin" || role === "master") {
+      if (role === "branch_admin") {
+        await p.click("footer [title=Attendance]");
+        await p.locator(".batchCard").first().waitFor();
+        await p.screenshot({ path: "/tmp/branch-roll.png" });
+        await p.locator(".batchCard").first().click();
+        await p.getByText("Mark All Present").click();
+        await p.getByText("Save Attendance").click();
+        await p.getByText("Attendance marked").waitFor();
+        assert(saved);
+      }
       await p.locator("footer button[title=Students]").click();
       if (role === "branch_admin") {
+        const beforeAdmission = userReads();
         await p.getByText("Add Student", { exact: true }).click();
 
         assert.equal(await p.locator("[role=dialog] select").count(), 2);
@@ -657,7 +679,7 @@ try {
           () => document.querySelector("[name=name]")?.value === "",
         );
         assert.equal(await p.inputValue("[name=grade]"), "4");
-        assert.equal(userReads(), 1);
+        assert.equal(userReads(), beforeAdmission);
         await p.fill("[name=name]", "Test Member");
         assert.equal(await p.inputValue("[name=login]"), "test002");
         await p.click("button[title=Close]");
@@ -681,7 +703,17 @@ try {
       await p.getByText("Promotions recorded").waitFor();
       assert(promoted);
       await p.locator(".row").first().click();
+      await p.locator(".personHero").waitFor();
+      await p.screenshot({ path: "/tmp/person-" + role + ".png" });
+      await p
+        .locator(".personBody")
+        .getByText("History", { exact: true })
+        .click();
       await p.getByText("Belt history").waitFor();
+      await p
+        .locator(".personBody")
+        .getByText("Overview", { exact: true })
+        .click();
       assert.equal(
         await p.getByText("Delete student", { exact: true }).count(),
         role === "master" ? 0 : 1,
@@ -703,6 +735,8 @@ try {
       await dan.selectOption("13");
       assert.equal(await dan.evaluate((el) => el.checkValidity()), true);
       await p.click("button[title=Close]");
+      assert.equal(await p.getByText("Set Dan", { exact: true }).count(), 0);
+      await p.locator(".personRow").first().click();
       await p.getByText("Set Dan", { exact: true }).first().click();
       await p.selectOption("[name=dan]", "11");
       await p.getByText("Save rank", { exact: true }).click();

@@ -1,3 +1,5 @@
+import { grades } from "./training";
+import { team } from "./controls";
 import { useConfirm, discard } from "./Confirm";
 import React, { useState } from "react";
 import { client, list, readMarks } from "./api";
@@ -326,6 +328,7 @@ async function masterRoster(batch, signal) {
 }
 
 export function Classes({
+  branchMode = false,
   batches,
   students,
   save,
@@ -500,10 +503,12 @@ export function Classes({
               <Plus />
               Quick Class
             </button>
-            <button aria-label="Manage batch" onClick={() => open("batch")}>
-              <CalendarClock />
-              Manage
-            </button>
+            {!branchMode && (
+              <button aria-label="Manage batch" onClick={() => open("batch")}>
+                <CalendarClock />
+                Manage
+              </button>
+            )}
           </div>
         </div>
         {pending ||
@@ -560,7 +565,9 @@ export function Classes({
                       <div key={m.id} className="between py-2">
                         <b>{m.name}</b>
                         <small>
-                          {m.started > date ? "Starts " + m.started : m.belt}
+                          {m.started > date
+                            ? "Starts " + m.started
+                            : grades[m.grade - 1]?.name || m.belt}
                         </small>
                       </div>
                     ))}
@@ -787,6 +794,135 @@ function Manage({ b, students, batches, save, close, revision }) {
           </OnDemand>
         </>
       )}
+    </>
+  );
+}
+
+export function BranchRoll({ sessions, masters, history, ...props }) {
+  const { batches, students, dirty, initial, busy } = props;
+  const [selected, pick] = useState(initial?.batch_id ? initial : null),
+    [kind, type] = useState(""),
+    [query, search] = useState("");
+  const ask = useConfirm();
+  if (selected)
+    return (
+      <>
+        <div className="between">
+          <button
+            disabled={busy}
+            onClick={async () => {
+              if (!dirty.current || (await discard(ask))) {
+                dirty.current = false;
+                pick(null);
+                props.resetError();
+              }
+            }}
+          >
+            ‹ All batches
+          </button>
+        </div>
+        <Classes {...props} initial={selected} branchMode />
+      </>
+    );
+  const filtered = batches.filter(
+    (b) =>
+      (!kind ||
+        b.masters_class === (kind === "masters") ||
+        (!b.masters_class && kind === "students")) &&
+      [b.name, team(b, masters)]
+        .join(" ")
+        .toLowerCase()
+        .includes(query.trim().toLowerCase()),
+  );
+  const lessons = filtered
+    .flatMap((b) =>
+      sessionsFor(b, today, sessions)
+        .filter((c) => !c.cancelled)
+        .map((c) => ({ c, b })),
+    )
+    .sort((a, b) => a.c.starts.localeCompare(b.c.starts));
+  const done = lessons.filter((x) => x.c.completed).length;
+  const card = (
+    b,
+    c,
+    count = students.filter((s) => s.batch === b.id).length,
+  ) => (
+    <button
+      className="batchCard"
+      key={c?.id || b.id}
+      onClick={() => pick(c || { batch_id: b.id, day: today })}
+    >
+      <span>
+        <strong>{b.name}</strong>
+        <small>
+          {team(b, masters)} · {count} {b.masters_class ? "Master" : "student"}
+          {count === 1 ? "" : "s"}
+        </small>
+        {!c && <small>{b.days.join(" · ")}</small>}
+      </span>
+      {c && (
+        <span>
+          <strong>{c.starts.slice(0, 5)}</strong>
+          <small className={c.completed ? "pill Present" : "pill"}>
+            {c.completed ? "Completed" : "Pending"}
+          </small>
+        </span>
+      )}
+      <ChevronRight />
+    </button>
+  );
+  return (
+    <>
+      <section className="branchFilters">
+        <div className="classTypeSwitch">
+          {[
+            ["", "All"],
+            ["students", "Students"],
+            ["masters", "Masters"],
+          ].map(([value, text]) => (
+            <button
+              key={value}
+              aria-pressed={kind === value}
+              onClick={() => type(value)}
+            >
+              {text}
+            </button>
+          ))}
+        </div>
+        <input
+          type="search"
+          placeholder="Search batch or instructor"
+          value={query}
+          onChange={(e) => search(e.target.value)}
+        />
+      </section>
+      <section>
+        <div className="between">
+          <h2>Today’s classes</h2>
+          <button onClick={history}>History</button>
+        </div>
+        {lessons.length ? (
+          <>
+            <p>
+              {done} of {lessons.length} completed
+            </p>
+            <progress
+              className="classProgress"
+              value={done}
+              max={lessons.length}
+              aria-label="Classes completed"
+            />
+            {lessons.map(({ b, c }) => card(b, c))}
+          </>
+        ) : (
+          <p>No matching classes scheduled today.</p>
+        )}
+      </section>
+      <section>
+        <h2>All batches · {filtered.length}</h2>
+        <p>Select a batch to mark attendance or start a quick class.</p>
+        {filtered.map((b) => card(b))}
+      </section>
     </>
   );
 }

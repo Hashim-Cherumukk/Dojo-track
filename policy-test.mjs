@@ -662,4 +662,46 @@ await as(1);
 await db.exec("select set_master_rank(" + id(100) + ",14,15)");
 await count("student_profiles where user_id=" + id(100) + " and grade=15", 1);
 console.log("Required Dan, legacy defaults and profile upgrades passed");
+await db.exec("reset role");
+await db.exec(readFileSync("supabase/branch-attendance.sql", "utf8"));
+const branchLesson = () =>
+  db.query(
+    `select schedule_extra(${lessonBatch},current_date,'16:43',false,true) id`,
+  );
+for (const actor of [0, 2, 8]) {
+  await as(actor);
+  await assert.rejects(branchLesson());
+}
+await as(1);
+const session = (await branchLesson()).rows[0].id;
+const adminMark = () =>
+  db.query(
+    `select mark_class(${lessonBatch},current_date,$1,1,jsonb_build_array(jsonb_build_object('student_id',${id(8)}::text,'status','present')))`,
+    [session],
+  );
+await as(2);
+await assert.rejects(adminMark());
+await as(1);
+await adminMark();
+await count(
+  "attendance where session_id='" + session + "' and marked_by=" + id(1),
+  1,
+);
+await db.query(
+  `select edit_class(${lessonBatch},$1,null,current_date,'16:44',false,true,2)`,
+  [session],
+);
+const deleteLesson = () =>
+  db.query("select delete_class($1,3,'DELETE')", [session]);
+await as(2);
+await assert.rejects(deleteLesson());
+await as(1);
+await deleteLesson();
+assert(
+  (await db.query("select id from belt_history where reason='Correction'")).rows
+    .length,
+);
+await as(8);
+await count("belt_history where reversed or reason='Correction'", 0);
+console.log("Local class control and private corrections passed");
 await db.close();

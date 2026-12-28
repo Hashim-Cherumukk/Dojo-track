@@ -1,5 +1,12 @@
 import { ConfirmProvider, useConfirm, discard } from "./Confirm";
-import { Classes, Today, upcoming, sessionsFor, rpc } from "./Classes";
+import {
+  BranchRoll,
+  Classes,
+  Today,
+  upcoming,
+  sessionsFor,
+  rpc,
+} from "./Classes";
 import { Settings } from "./Settings";
 import { Activity, OnDemand, useQuery } from "./OnDemand";
 import { Schedule, Audience, classTime, scheduleLabel } from "./Schedule";
@@ -715,7 +722,17 @@ function App({ id, db, exit, reload, commit }) {
       r === 0
         ? admin
         : r === 1
-          ? admin.filter((n) => n !== "Branches")
+          ? [
+              "Dashboard",
+              "Attendance",
+              "Masters",
+              "Students",
+              "Batches",
+              "History",
+              "Announcements",
+              "Analytics",
+              "Credentials",
+            ]
           : isMaster
             ? hasTraining
               ? [...teacher, "My Training"]
@@ -1362,8 +1379,8 @@ function App({ id, db, exit, reload, commit }) {
           </div>
         )}
         {page === "Students" && isAdmin && !!pending.length && (
-          <section>
-            <h2>Black belts awaiting Master approval</h2>
+          <details className="reviewRanks">
+            <summary>Eligible for Master approval · {pending.length}</summary>
             {pending.map((s) => (
               <Row
                 key={s.id}
@@ -1372,7 +1389,7 @@ function App({ id, db, exit, reload, commit }) {
                 click={() => open("Student profile", s)}
               />
             ))}
-          </section>
+          </details>
         )}
         <Directory
           key={page}
@@ -1464,9 +1481,13 @@ function App({ id, db, exit, reload, commit }) {
       case "Announcements":
       case "Notices":
         return posts();
-      case "Attendance":
+      case "Attendance": {
+        const Roll = r === 1 ? BranchRoll : Classes;
         return (
-          <Classes
+          <Roll
+            {...(r === 1
+              ? { sessions: db.sessions, masters, history: () => go("History") }
+              : {})}
             {...{ batches, students: participants, save, Mat, dirty, problem }}
             userId={id}
             busy={saving}
@@ -1475,6 +1496,7 @@ function App({ id, db, exit, reload, commit }) {
             revision={db.revision}
           />
         );
+      }
       case "Class & Attendance":
         return (
           <>
@@ -1764,8 +1786,12 @@ function App({ id, db, exit, reload, commit }) {
 
           {page === "Dashboard" &&
             (u.batch || (isMaster && hasTraining)) &&
-            db.history.find((h) => h.student_id === u.id)?.reason ===
-              "Promotion" && (
+            db.history.find(
+              (h) =>
+                h.student_id === u.id &&
+                !h.reversed &&
+                h.reason !== "Correction",
+            )?.reason === "Promotion" && (
               <section className="between">
                 <div>
                   <b>Promoted to {grades[u.grade - 1]?.name}</b>
@@ -1809,7 +1835,13 @@ function App({ id, db, exit, reload, commit }) {
         >
           <section
             role="dialog"
-            className={modal === "Profile" ? "profileSheet" : undefined}
+            className={
+              modal === "Profile"
+                ? "profileSheet"
+                : ["Student profile", "Master profile"].includes(modal.title)
+                  ? "personPanel"
+                  : undefined
+            }
           >
             <div className="between">
               <h2>
@@ -1894,13 +1926,14 @@ function App({ id, db, exit, reload, commit }) {
                   Save rank
                 </button>
               </form>
-            ) : modal.title === "Student profile" ? (
+            ) : ["Student profile", "Master profile"].includes(modal.title) ? (
               <OnDemand
                 resource={modal.x.id + "/" + db.revision}
                 load={(signal) => profileDetails(modal.x.id, r < 3, signal)}
               >
                 {(details) => (
                   <StudentCard
+                    Personal={Personal}
                     {...{
                       x: modal.x,
                       u,
@@ -2114,51 +2147,69 @@ function Directory({
         </div>
       )}
       {!rows.length && <p>No matching records</p>}
-      {rows.slice(0, limit).map((x) => (
-        <Row
-          key={x.id}
-          title={x.name}
-          body={[
-            x.masters_class && "Masters Class",
-            kind === "Master" && (grades[x.grade - 1]?.name || "Dan not set"),
-            cred && roles[x.role],
-            x.login,
-            x.location,
-            x.branch && name(branches, x.branch),
-            student && name(batches, x.batch),
-            student && (grades[x.grade - 1]?.name || x.belt),
-            x.masters && team(x, masters),
-            x.days && scheduleLabel(x),
-            !x.day_times && x.days?.join(" "),
-          ]
-            .filter(Boolean)
-            .join(" · ")}
-          click={() => (student ? open("Student profile", x) : edit(kind, x))}
-        >
-          {kind === "Master" && x.grade !== 19 && (
-            <button
-              onClick={(e) => {
-                e.stopPropagation();
-                open("Master rank", x);
-              }}
-            >
-              {x.grade ? "Update Dan" : "Set Dan"}
-            </button>
-          )}
-          {kind === "Batch" && (
-            <button
-              onClick={(e) => {
-                e.stopPropagation();
-                open("Promote students", x);
-              }}
-            >
-              Promote
-            </button>
-          )}
-          {x.login && <Avatar key={x.id} x={x} />}
-          {x.active !== undefined && <Badge x={x} />}
-        </Row>
-      ))}
+      {rows.slice(0, limit).map((x) =>
+        student || kind === "Master" ? (
+          <button
+            key={x.id}
+            className="row personRow"
+            onClick={() =>
+              open(student ? "Student profile" : "Master profile", x)
+            }
+          >
+            <Avatar x={x} />
+            <span className="personName">
+              <strong>{x.name}</strong>
+              <Grade value={x.grade} fallback={x.belt} />
+              {(!r || student) && (
+                <small>
+                  {[
+                    student && name(batches, x.batch),
+                    !r && name(branches, x.branch),
+                  ]
+                    .filter(Boolean)
+                    .join(" · ")}
+                </small>
+              )}
+            </span>
+            <Badge x={x} />
+            <ChevronRight />
+          </button>
+        ) : (
+          <Row
+            key={x.id}
+            title={x.name}
+            body={[
+              x.masters_class && "Masters Class",
+              kind === "Master" && (grades[x.grade - 1]?.name || "Dan not set"),
+              cred && roles[x.role],
+              x.login,
+              x.location,
+              x.branch && name(branches, x.branch),
+              student && name(batches, x.batch),
+              student && (grades[x.grade - 1]?.name || x.belt),
+              x.masters && team(x, masters),
+              x.days && scheduleLabel(x),
+              !x.day_times && x.days?.join(" "),
+            ]
+              .filter(Boolean)
+              .join(" · ")}
+            click={() => (student ? open("Student profile", x) : edit(kind, x))}
+          >
+            {kind === "Batch" && (
+              <button
+                onClick={(e) => {
+                  e.stopPropagation();
+                  open("Promote students", x);
+                }}
+              >
+                Promote
+              </button>
+            )}
+            {x.login && <Avatar key={x.id} x={x} />}
+            {x.active !== undefined && <Badge x={x} />}
+          </Row>
+        ),
+      )}
       {rows.length > limit && (
         <button className="link w-full" onClick={() => more((n) => n + 30)}>
           Show more · {limit} of {rows.length}
