@@ -162,24 +162,38 @@ function noticeRows(rows) {
   }
   return [...groups.values()];
 }
+async function home(signal) {
+  const { data, error } = await client
+    .rpc("dojo_home", {}, { get: true })
+    .abortSignal(signal);
+  if (!error) return { ...data, logs: data.logs.map(activityRow) };
+  if (error.code !== "PGRST202") throw error;
+  // Compatibility during rollout before home.sql is applied.
+  const [branches, batches, enrollments, logs] = await Promise.all([
+    list("branches", undefined, signal),
+    list("batches", undefined, signal),
+    list("master_enrollments", undefined, signal),
+    activityPage(0, 5, signal),
+  ]);
+  return { branches, batches, enrollments, logs };
+}
 export async function readDB(id, signal) {
   const [
     us,
-    profiles,
-    bs,
-    cs,
+    { branches: bs, batches: cs, enrollments, logs },
     attendance,
     posts,
     inbox,
     history,
-    logs,
     sessions,
-    enrollments,
   ] = await Promise.all([
-    list("users", undefined, signal),
-    list("student_profiles", undefined, signal),
-    list("branches", undefined, signal),
-    list("batches", undefined, signal),
+    list(
+      "users",
+      undefined,
+      signal,
+      fields.users + ",student_profiles(" + fields.student_profiles + ")",
+    ),
+    home(signal),
     readMarks((q) => q.or("date.eq." + iso() + ",student_id.eq." + id), signal),
     list("announcements", undefined, signal),
     list(
@@ -193,21 +207,18 @@ export async function readDB(id, signal) {
       signal,
       "id,student_id,batch_id,previous,grade,graded_on,reason,instructors,branch_name,batch_name,attended,reversed,created_at",
     ),
-    activityPage(0, 5, signal),
+
     list(
       "class_sessions",
       (q) => q.or("day.gte." + iso() + ",origin.gte." + iso()),
       signal,
     ),
-    list("master_enrollments", undefined, signal).catch((error) => {
-      // During rollout, only a missing table can fall back to the old schema.
-      if (["PGRST205", "42P01"].includes(error.code)) return null;
-      throw error;
-    }),
   ]);
-  const profileMap = new Map(profiles.map((p) => [p.user_id, p]));
   const users = us.map((x) => {
-    const p = profileMap.get(x.id) || {};
+    const p =
+      (Array.isArray(x.student_profiles)
+        ? x.student_profiles[0]
+        : x.student_profiles) || {};
     return {
       id: x.id,
       name: x.name,
@@ -297,8 +308,17 @@ export async function saveRow(query, collection) {
   return {
     update: (old) => {
       const prev = old[collection];
-      if (collection === "messages" && data.length > 1)
-        return { ...old, messages: [...data.map(messageRow), ...prev] };
+      if (collection === "messages" && data.length > 1) {
+        const changed = new Map(data.map((row) => [row.id, messageRow(row)]));
+        const current = new Set(prev.map((row) => row.id));
+        return {
+          ...old,
+          messages: [
+            ...[...changed.values()].filter((row) => !current.has(row.id)),
+            ...prev.map((row) => changed.get(row.id) ?? row),
+          ],
+        };
+      }
       const rows = prev.some((x) => x.id === saved.id)
         ? prev.map((x) => (x.id === saved.id ? saved : x))
         : [saved, ...prev];

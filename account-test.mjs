@@ -11,7 +11,10 @@ const browser = await chromium.launch({
   args: ["--no-sandbox"],
 });
 try {
-  for (const role of ["main_admin", "branch_admin", "master", "student"]) {
+  const large = process.argv.includes("--directory");
+  for (const role of large
+    ? ["branch_admin"]
+    : ["main_admin", "branch_admin", "master", "student"]) {
     const p = await browser.newPage({
       serviceWorkers: "block",
       viewport: { width: 390, height: 844 },
@@ -109,6 +112,14 @@ try {
           : [],
     };
     if (role === "master") {
+      tables.belt_history.push({
+        id: "legacy",
+        student_id: "m",
+        grade: 10,
+        reason: "Default rank",
+        graded_on: "2025-01-01",
+        created_at: new Date().toISOString(),
+      });
       tables.master_enrollments.push({
         id: "e",
         batch_id: "advanced",
@@ -137,6 +148,29 @@ try {
         name: "Dan group",
         masters_class: true,
       });
+    if (role === "student")
+      tables.belt_history.push(
+        { ...tables.belt_history[0], id: "correction", reason: "Correction" },
+        {
+          ...tables.belt_history[0],
+          id: "reversed",
+          reason: "Promotion",
+          reversed: true,
+        },
+      );
+    const photoReads = [];
+    if (large)
+      for (let n = 0; n < 500; n++) {
+        tables.users.push({
+          ...tables.users[3],
+          id: "test" + n,
+          name: "Member " + n,
+        });
+        tables.student_profiles.push({
+          ...tables.student_profiles[0],
+          user_id: "test" + n,
+        });
+      }
     const reads = [];
     let promoted = false,
       saved = false,
@@ -154,8 +188,15 @@ try {
 
       const req = route.request(),
         path = new URL(req.url()).pathname.split("/").pop();
-      if (req.method() === "GET" && path in tables)
+      if (req.method() === "GET" && (path in tables || path === "dojo_home"))
         reads.push(new URL(req.url()));
+      if (path === "dojo-avatars" && req.method() === "POST") {
+        photoReads.push(req.postDataJSON().search);
+        return route.fulfill({
+          json: [],
+          headers: { "access-control-allow-origin": "*" },
+        });
+      }
       if (path === "logout")
         logouts.push(new URL(req.url()).searchParams.get("scope"));
       if (path === "logout")
@@ -169,6 +210,25 @@ try {
           : path === "user"
             ? user
             : tables[path] || {};
+      if (path === "users" && req.method() === "GET") {
+        assert(
+          new URL(req.url()).searchParams
+            .get("select")
+            .includes("student_profiles("),
+        );
+        json = tables.users.map((u) => ({
+          ...u,
+          student_profiles:
+            tables.student_profiles.find((p) => p.user_id === u.id) || null,
+        }));
+      }
+      if (path === "dojo_home")
+        json = {
+          branches: tables.branches,
+          batches: tables.batches,
+          enrollments: tables.master_enrollments,
+          logs: tables.activity_log,
+        };
       if (
         (path === "messages" || path === "batches") &&
         req.method() === "POST"
@@ -189,6 +249,24 @@ try {
           created_at: new Date().toISOString(),
           status: "unread",
         }));
+      if (path === "messages" && req.method() === "POST")
+        tables.messages.push(...json);
+      if (path === "change_message") {
+        const { target, operation, content } = req.postDataJSON();
+        const sent = tables.messages.find((m) => m.id === target);
+        json = tables.messages
+          .filter((m) => m.send_id === sent.send_id)
+          .map((m) =>
+            Object.assign(m, {
+              message_text: content || "",
+              message_deleted: operation === "delete",
+              ...(operation === "delete" && m.id === "msg0"
+                ? { status: "replied", reply_deleted: true }
+                : {}),
+              message_edited: operation === "edit",
+            }),
+          );
+      }
       if (path === "announcements" && req.method() === "POST") {
         const stamp = new Date().toISOString();
         json = req
@@ -367,13 +445,42 @@ try {
           q.searchParams.get("or")?.includes("student_id.eq."),
       ),
     );
+    assert.equal(
+      reads.filter((q) => q.pathname.endsWith("/dojo_home")).length,
+      1,
+    );
     assert(
-      reads.some(
-        (q) =>
-          q.pathname.endsWith("/activity_log") &&
-          q.searchParams.get("limit") === "5",
+      !reads.some((q) =>
+        /\/(student_profiles|branches|batches|activity_log|master_enrollments)$/.test(
+          q.pathname,
+        ),
       ),
     );
+    await p.evaluate(() => window.dispatchEvent(new Event("focus")));
+    if (large) {
+      const openStudents = () => p.click("footer [title=Students]");
+      await openStudents();
+      const rows = p.locator(".personRow");
+      await rows.nth(29).waitFor();
+      assert.equal(await rows.count(), 30);
+      await p.getByText(/Show more ·/).scrollIntoViewIfNeeded();
+      await rows.nth(59).waitFor();
+      await p.getByPlaceholder("Search students").fill("Member 499");
+      await p.getByText("Member 499", { exact: true }).waitFor();
+      assert.equal(await rows.count(), 1);
+      await p.click("footer [title=Dashboard]");
+      await openStudents();
+      await rows.nth(29).waitFor();
+      await p.waitForTimeout(350);
+      assert(photoReads.length > 0);
+      assert.equal(photoReads.length, new Set(photoReads).size);
+      console.log(
+        "501 students, scroll, search, photo deduplication passed",
+        photoReads.length,
+      );
+      await p.close();
+      continue;
+    }
     if (role === "branch_admin") {
       await p.waitForTimeout(2150);
       assert.equal(await p.locator(".installBanner").count(), 0);
@@ -470,6 +577,7 @@ try {
         assert.equal(await p.locator(".weekSlots strong").count(), 7);
         await p.click('footer [title="My Training"]');
         await p.getByText(/Sensei One, Sensei Two/).waitFor();
+        assert.equal(await p.locator(".timeline .step").count(), 1);
         assert(
           !(await p.locator(".timeline").innerText()).includes("Private actor"),
         );
@@ -530,11 +638,51 @@ try {
       await p.fill("[name=body]", "Question for both");
       await p.getByText("Send message", { exact: true }).click();
       await p.getByText("Question for both", { exact: true }).nth(1).waitFor();
+      const firstMsg = p.locator(".messageCard").first();
+      await firstMsg.getByLabel("Message actions").click();
+      await firstMsg.getByText("Edit message").click();
+      await firstMsg.locator("textarea").fill("Revised question");
+      await firstMsg.getByText("Save changes").click();
+      await p.getByText("Revised question").nth(1).waitFor();
+      assert.equal(await p.locator(".messageCard").count(), 3);
+      await firstMsg.getByLabel("Message actions").click();
+      await firstMsg.getByText("Delete message").click();
+      await p.locator(".decisionBtns").getByText("Delete message").click();
+      await p.getByText("This message was deleted").nth(1).waitFor();
+      await p.getByText("This reply was deleted").waitFor();
+      for (const width of [320, 390]) {
+        await p.setViewportSize({ width, height: 844 });
+        const placeholders = await p
+          .locator(".messageCard em")
+          .evaluateAll((nodes) =>
+            nodes.map((node) => {
+              const box = node.getBoundingClientRect(),
+                card = node.closest(".messageCard").getBoundingClientRect();
+              return (
+                getComputedStyle(node).position === "static" &&
+                box.width > 80 &&
+                box.left >= card.left &&
+                box.right <= card.right &&
+                box.bottom <= card.bottom
+              );
+            }),
+          );
+        assert.deepEqual(placeholders, [true, true, true]);
+      }
+      assert.equal(await p.getByLabel("Message actions").count(), 1);
       assert.equal(userReads(), 1);
     }
     if (role === "master") {
       await p.locator(".masterNext button").click();
-      await p.selectOption("[aria-label='Training class']", "masters");
+      await p
+        .locator(".step b")
+        .filter({ hasText: /^2025-01-01$/ })
+        .first()
+        .waitFor();
+      assert.equal(
+        await p.getByLabel("My attendance", { exact: true }).count(),
+        0,
+      );
       await p.locator(".weekSlots").waitFor();
       await p.getByText("Best streak").waitFor();
       assert(
@@ -639,8 +787,19 @@ try {
       await p.getByLabel("Exit fullscreen").click();
     }
     if (role === "branch_admin" || role === "master") {
+      if (role === "branch_admin") {
+        await p.click("footer [title=Attendance]");
+        await p.locator(".batchCard").first().waitFor();
+        await p.screenshot({ path: "/tmp/branch-roll.png" });
+        await p.locator(".batchCard").first().click();
+        await p.getByText("Mark All Present").click();
+        await p.getByText("Save Attendance").click();
+        await p.getByText("Attendance marked").waitFor();
+        assert(saved);
+      }
       await p.locator("footer button[title=Students]").click();
       if (role === "branch_admin") {
+        const beforeAdmission = userReads();
         await p.getByText("Add Student", { exact: true }).click();
 
         assert.equal(await p.locator("[role=dialog] select").count(), 2);
@@ -657,7 +816,7 @@ try {
           () => document.querySelector("[name=name]")?.value === "",
         );
         assert.equal(await p.inputValue("[name=grade]"), "4");
-        assert.equal(userReads(), 1);
+        assert.equal(userReads(), beforeAdmission);
         await p.fill("[name=name]", "Test Member");
         assert.equal(await p.inputValue("[name=login]"), "test002");
         await p.click("button[title=Close]");
@@ -681,7 +840,17 @@ try {
       await p.getByText("Promotions recorded").waitFor();
       assert(promoted);
       await p.locator(".row").first().click();
+      await p.locator(".personHero").waitFor();
+      await p.screenshot({ path: "/tmp/person-" + role + ".png" });
+      await p
+        .locator(".personBody")
+        .getByText("History", { exact: true })
+        .click();
       await p.getByText("Belt history").waitFor();
+      await p
+        .locator(".personBody")
+        .getByText("Overview", { exact: true })
+        .click();
       assert.equal(
         await p.getByText("Delete student", { exact: true }).count(),
         role === "master" ? 0 : 1,
@@ -703,6 +872,8 @@ try {
       await dan.selectOption("13");
       assert.equal(await dan.evaluate((el) => el.checkValidity()), true);
       await p.click("button[title=Close]");
+      assert.equal(await p.getByText("Set Dan", { exact: true }).count(), 0);
+      await p.locator(".personRow").first().click();
       await p.getByText("Set Dan", { exact: true }).first().click();
       await p.selectOption("[name=dan]", "11");
       await p.getByText("Save rank", { exact: true }).click();

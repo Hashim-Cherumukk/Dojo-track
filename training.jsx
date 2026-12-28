@@ -59,6 +59,33 @@ async function rpc(name, values) {
   if (error) throw Error(error.message);
 }
 const bucket = () => client.storage.from("dojo-avatars");
+// Session-local, shared in-flight reads. Keep blobs only, never DOM URLs.
+const photos = new Map();
+export function clearPhotos() {
+  photos.clear();
+}
+function readPhoto(id) {
+  const now = Date.now(),
+    hit = photos.get(id);
+  if (hit && hit.until > now) return hit.promise;
+  const file = id + ".webp";
+  const entry = { until: now + 60000 };
+  entry.promise = (async () => {
+    const { data, error } = await bucket().list("", { search: file, limit: 1 });
+    if (error) throw error;
+    if (!data?.some((item) => item.name === file)) return null;
+    const result = await bucket().download(file);
+    if (result.error) throw result.error;
+    return result.data;
+  })().catch(() => {
+    if (photos.get(id) === entry) photos.delete(id);
+    return null;
+  });
+  photos.delete(id);
+  if (photos.size >= 120) photos.delete(photos.keys().next().value);
+  photos.set(id, entry);
+  return entry.promise;
+}
 export async function setPhoto(id, file) {
   const filename = id + ".webp";
   const { error } = file
@@ -69,6 +96,7 @@ export async function setPhoto(id, file) {
       })
     : await bucket().remove([filename]);
   if (error) throw Error("Photo could not be saved. Please retry.");
+  photos.delete(id);
 }
 export function Avatar({ x, refresh = 0 }) {
   const [src, set] = useState(""),
@@ -80,15 +108,8 @@ export function Avatar({ x, refresh = 0 }) {
     const observer = new IntersectionObserver((entries) => {
       if (!entries[0].isIntersecting) return;
       observer.disconnect();
-      const file = x.id + ".webp";
-      bucket()
-        .list("", { search: file, limit: 1 })
-        .then(({ data, error }) => {
-          if (!live || (!error && !data?.some((item) => item.name === file)))
-            return { data: null };
-          return bucket().download(file);
-        })
-        .then(({ data }) => {
+      readPhoto(x.id)
+        .then((data) => {
           if (live && data) {
             url = URL.createObjectURL(data);
             set(url);
@@ -253,16 +274,21 @@ function stats(s, marks) {
     streak + " consecutive absences",
   ].join(" · ");
 }
-export function History({ x, db, save, canUndo = false }) {
+export function History({ x, db, save, canUndo = false, audit = false }) {
   const ask = useConfirm();
-  const items = db.history.filter((h) => h.student_id === x.id);
+  const items = db.history.filter(
+    (h) =>
+      h.student_id === x.id &&
+      (audit || (!h.reversed && h.reason !== "Correction")),
+  );
   return (
     <div className="timeline">
       <h3>Belt history</h3>
       {items.map((h, i) => (
         <div className="step" key={h.id}>
           <b>
-            {h.graded_on} · {h.reason}
+            {h.graded_on}
+            {h.reason && h.reason !== "Default rank" && " · " + h.reason}
             {h.reversed ? " (reversed)" : ""}
           </b>
           <div className="tools">
@@ -301,7 +327,7 @@ export function History({ x, db, save, canUndo = false }) {
                         (n === 1
                           ? " student?"
                           : " students? This undoes the whole group.") +
-                        " Attendance stays unchanged and the correction remains in belt history.",
+                        " Attendance stays unchanged and the correction is kept in the admin audit record.",
                       "Undo promotion",
                       { danger: true },
                     )
@@ -320,7 +346,16 @@ export function History({ x, db, save, canUndo = false }) {
     </div>
   );
 }
-export function StudentCard({ x, u, db, edit, save, Calendar, open }) {
+export function StudentCard({
+  x,
+  u,
+  db,
+  edit,
+  save,
+  Calendar,
+  open,
+  Personal,
+}) {
   const ask = useConfirm();
   const [initial, I] = useState("");
   const admin = u.role < 2,
@@ -350,83 +385,184 @@ export function StudentCard({ x, u, db, edit, save, Calendar, open }) {
         }),
       );
   };
+  const [tab, T] = useState("Overview");
+  const taught = db.batches.filter((b) => b.masters.includes(x.id));
+  const enrolled = db.batches.filter(
+    (b) => b.id === x.batch || b.participants?.includes(x.id),
+  );
+  const marks = db.attendance.filter((m) => m.student === x.id);
+  const dojo = db.branches.find((b) => b.id === x.branch)?.name;
+  const eligible = admin && x.grade >= 10 && !approved && !x.archived;
   return (
-    <>
-      <div className="studentIntro">
+    <div className="personBody">
+      <div className="personHero">
         <Avatar x={x} />
         <div>
           <h2>{x.name}</h2>
-          <p>
-            {x.login} · {db.batches.find((c) => c.id === x.batch)?.name}
-          </p>
           <Grade value={x.grade} fallback={x.belt} />
         </div>
+        <span className={"pill " + (x.active ? "Present" : "Absent")}>
+          {x.active ? "Active" : "Inactive"}
+        </span>
       </div>
-      <p>
-        {x.phone || "No phone number"} · Joined {x.joined}
-      </p>
-      <h3>Since {x.graded ? "last grading" : "admission"}</h3>
-      <p>{stats(x, db.attendance)}</p>
-      <div className="tools my-4">
-        {!x.archived && (
-          <>
-            {!approved && (
-              <button onClick={() => edit("Student", x)}>
-                {admin ? "Edit / Transfer" : "Manage login"}
-              </button>
+      <div className="classTypeSwitch">
+        {["Overview", "Training", "History"].map((t) => (
+          <button key={t} aria-pressed={t === tab} onClick={() => T(t)}>
+            {t}
+          </button>
+        ))}
+      </div>
+      {tab === "Overview" && (
+        <>
+          <div className="profileBlock">
+            <h3>Personal information</h3>
+            <dl>
+              {[
+                ["Username", x.login],
+                ["Phone", x.phone || "—"],
+                ["Dojo", dojo],
+                ["Joined", x.joined],
+              ].map(
+                ([k, v]) =>
+                  v && (
+                    <div key={k}>
+                      <dt>{k}</dt>
+                      <dd>{v}</dd>
+                    </div>
+                  ),
+              )}
+            </dl>
+            {!x.archived && (
+              <div className="tools">
+                {admin && (
+                  <button
+                    onClick={() => edit(approved ? "Master" : "Student", x)}
+                  >
+                    {approved ? "Edit profile" : "Edit / Transfer"}
+                  </button>
+                )}
+                {admin && approved && x.grade !== 19 && (
+                  <button onClick={() => open("Master rank", x)}>
+                    {x.grade ? "Update Dan" : "Set Dan"}
+                  </button>
+                )}
+                {!approved && x.grade && x.grade < 19 && x.id !== u.id ? (
+                  <button
+                    className="primary"
+                    onClick={() => open("Promote students", x)}
+                  >
+                    <Medal /> Promote belt
+                  </button>
+                ) : null}
+              </div>
             )}
-            {approved && admin && (
-              <button onClick={() => edit("Credential", x)}>
-                Manage login
-              </button>
-            )}
-            {x.grade && x.grade < 19 && x.id !== u.id ? (
+          </div>
+          {eligible && (
+            <div className="profileBlock eligible">
+              <h3>Eligible for Master approval</h3>
+              <p>
+                {x.active
+                  ? "Teaching access will be added to this account. Training records will stay intact."
+                  : "Reactivate this login before approval."}
+              </p>
               <button
-                className="primary"
-                onClick={() => open("Promote students", x)}
+                disabled={!x.active}
+                onClick={() => action("Approve Master")}
               >
-                <Medal />
-                Promote
+                Approve as Master
               </button>
-            ) : null}
-            {admin && x.grade >= 10 && !approved && (
-              <button onClick={() => action("Approve Master")}>
-                Approve Master
+            </div>
+          )}
+          {approved && (
+            <div className="profileBlock">
+              <h3>Teaching · {taught.length} batches</h3>
+              <p>
+                {taught.map((b) => b.name).join(" · ") || "No assigned batches"}
+              </p>
+            </div>
+          )}
+          <div className="profileBlock">
+            <h3>Personal training</h3>
+            <p>
+              {enrolled.map((b) => b.name).join(" · ") ||
+                "No current enrollment"}
+            </p>
+            <div className="practiceNumbers">
+              <div>
+                Attendance<strong>{rate(marks)}</strong>
+              </div>
+              <div>
+                Present
+                <strong>
+                  {marks.filter((m) => m.status === "Present").length}
+                </strong>
+              </div>
+            </div>
+          </div>
+          {!x.archived && (!approved || admin) && (
+            <>
+              <details className="profileBlock photoControls">
+                <summary>Profile photo</summary>
+                <Photo x={x} save={save} />
+              </details>
+              <button
+                className="loginControl"
+                onClick={() => edit(admin ? "Credential" : "Student", x)}
+              >
+                Manage login <span aria-hidden="true">›</span>
               </button>
-            )}
-          </>
-        )}
-        {admin && !approved && (
-          <button onClick={() => action(x.archived ? "Restore" : "Archive")}>
-            {x.archived ? "Restore" : "Archive"}
-          </button>
-        )}
-      </div>
-      {!x.archived && (!approved || admin) && <Photo x={x} save={save} />}
-      {!x.grade && admin && (
-        <div className="tools my-4">
-          <select value={initial} onChange={(e) => I(e.target.value)}>
-            <option value="">Confirm existing grade</option>
-            {grades
-              .filter((g) => x.belt === "Orange" || g.belt.includes(x.belt))
-              .map((g) => (
-                <option value={g.id} key={g.id}>
-                  {g.name}
-                </option>
-              ))}
-          </select>
-          <button disabled={!initial} onClick={() => action("Confirm grade")}>
-            Confirm
-          </button>
-        </div>
+            </>
+          )}
+          {!x.grade && admin && (
+            <div className="tools my-4">
+              <select value={initial} onChange={(e) => I(e.target.value)}>
+                <option value="">Confirm existing grade</option>
+                {grades
+                  .filter((g) => x.belt === "Orange" || g.belt.includes(x.belt))
+                  .map((g) => (
+                    <option value={g.id} key={g.id}>
+                      {g.name}
+                    </option>
+                  ))}
+              </select>
+              <button
+                disabled={!initial}
+                onClick={() => action("Confirm grade")}
+              >
+                Confirm
+              </button>
+            </div>
+          )}
+          {admin && !approved && (
+            <details className="profileBlock">
+              <summary>Archive and deletion</summary>
+              <div className="tools archiveControls">
+                <button
+                  onClick={() => action(x.archived ? "Restore" : "Archive")}
+                >
+                  {x.archived ? "Restore" : "Archive"}
+                </button>
+                <DeleteControl kind="Student" x={x} save={save} />
+              </div>
+            </details>
+          )}
+        </>
       )}
-      <History
-        {...{ x, db, save }}
-        canUndo={admin || (u.role === 2 && u.id !== x.id)}
-      />
-      <Calendar rows={db.attendance.filter((m) => m.student === x.id)} />
-      {admin && !approved && <DeleteControl kind="Student" x={x} save={save} />}
-    </>
+      {tab === "Training" && (
+        <>
+          <p>{stats(x, marks)}</p>
+          <Personal u={x} attendance={marks} instructor />
+          <Calendar rows={marks} />
+        </>
+      )}
+      {tab === "History" && (
+        <History
+          {...{ x, db, save }}
+          audit={admin}
+          canUndo={admin || (u.role === 2 && u.id !== x.id)}
+        />
+      )}
+    </div>
   );
 }
 export function Promotion({ x, students, batches, u, save }) {

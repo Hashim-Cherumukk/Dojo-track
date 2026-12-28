@@ -26,8 +26,14 @@ export function useQuery(resource, load) {
   if (result?.resource !== resource)
     return {
       pending: (
-        <p role="status" className="my-4">
-          Loading records…
+        <p
+          role="status"
+          className="recordGhost skeleton"
+          aria-label="Loading records"
+        >
+          <i />
+          <i />
+          <i />
         </p>
       ),
     };
@@ -84,7 +90,17 @@ export function Activity({ events, row }) {
       {feed.map(row)}
       {!end && (
         <button disabled={loading} onClick={() => request((n) => n + 1)}>
-          {loading ? "Loading…" : err ? "Retry" : "Load more activity"}
+          {loading ? (
+            <span
+              className="activitySpinner"
+              role="status"
+              aria-label="Loading more activity"
+            />
+          ) : err ? (
+            "Retry"
+          ) : (
+            "Load more activity"
+          )}
         </button>
       )}
     </>

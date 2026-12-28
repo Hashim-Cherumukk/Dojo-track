@@ -1,5 +1,12 @@
 import { ConfirmProvider, useConfirm, discard } from "./Confirm";
-import { Classes, Today, upcoming, sessionsFor, rpc } from "./Classes";
+import {
+  BranchRoll,
+  Classes,
+  Today,
+  upcoming,
+  sessionsFor,
+  rpc,
+} from "./Classes";
 import { Settings } from "./Settings";
 import { Activity, OnDemand, useQuery } from "./OnDemand";
 import { Schedule, Audience, classTime, scheduleLabel } from "./Schedule";
@@ -11,6 +18,7 @@ import {
   Photo,
   Avatar,
   setPhoto,
+  clearPhotos,
   History,
   StudentCard,
   Bulk,
@@ -533,12 +541,23 @@ function Portal() {
     if (!id) return;
     reload();
     const focus = () => {
-      if (!request.current && Date.now() - last.current > 15000) reload();
+      if (
+        document.visibilityState === "visible" &&
+        navigator.onLine &&
+        !request.current &&
+        Date.now() - last.current > 60000
+      )
+        reload();
     };
     window.addEventListener("focus", focus);
+    window.addEventListener("online", focus);
+    document.addEventListener("visibilitychange", focus);
     return () => {
       version.current++;
       request.current?.abort();
+      clearPhotos();
+      window.removeEventListener("online", focus);
+      document.removeEventListener("visibilitychange", focus);
       window.removeEventListener("focus", focus);
     };
   }, [id]);
@@ -715,7 +734,17 @@ function App({ id, db, exit, reload, commit }) {
       r === 0
         ? admin
         : r === 1
-          ? admin.filter((n) => n !== "Branches")
+          ? [
+              "Dashboard",
+              "Attendance",
+              "Masters",
+              "Students",
+              "Batches",
+              "History",
+              "Announcements",
+              "Analytics",
+              "Credentials",
+            ]
           : isMaster
             ? hasTraining
               ? [...teacher, "My Training"]
@@ -761,10 +790,30 @@ function App({ id, db, exit, reload, commit }) {
         })),
     ),
   ];
-  const [personalFilter, setPersonalFilter] = useState("");
+  const [selectedTraining, setPersonalFilter] = useState("");
   const personalIds = new Set(
     enrollments.filter((e) => e.user_id === id).map((e) => e.batch_id),
   );
+  const myClasses = personalBatches.filter((b) => personalIds.has(b.id));
+  const hasStudentHistory = personalMarks.some(
+    (m) => !personalIds.has(m.batch),
+  );
+  const pastMasterClass = personalMarks.some(
+    (m) => personalIds.has(m.batch) && !myClasses.some((b) => b.id === m.batch),
+  );
+  const choices = [];
+  if (hasStudentHistory && (myClasses.length || pastMasterClass)) {
+    choices.push(
+      ["students", "When I was a student"],
+      ["masters", "As a Master"],
+    );
+  }
+  if (myClasses.length > 1 || (myClasses.length && pastMasterClass)) {
+    choices.push(...myClasses.map((b) => [b.id, b.name]));
+  }
+  const personalFilter = choices.some(([key]) => key === selectedTraining)
+    ? selectedTraining
+    : "";
   const matchesTraining = (key) =>
     !personalFilter ||
     (personalFilter === "masters"
@@ -774,6 +823,11 @@ function App({ id, db, exit, reload, commit }) {
         : key === personalFilter);
   const trainingRows = personalMarks.filter((m) => matchesTraining(m.batch));
   const recipients = masters.filter((m) => m.active);
+  const messageGroups = new Map();
+  for (const m of messages) {
+    if (!messageGroups.has(m.send_id)) messageGroups.set(m.send_id, []);
+    messageGroups.get(m.send_id).push(m);
+  }
   const unread = messages.filter((x) => x.status === "Unread").length,
     now = attendance.filter((x) => x.date === today),
     groups = r ? batches : branches;
@@ -1249,7 +1303,7 @@ function App({ id, db, exit, reload, commit }) {
   function posts() {
     return notices.length ? (
       notices.map((x, i) => (
-        <section key={i}>
+        <section className="noticeCard" key={x.id}>
           <small>
             <i />
             {x.audience === "person"
@@ -1291,38 +1345,59 @@ function App({ id, db, exit, reload, commit }) {
               x.scope !== "Global" &&
               (x.target === u.branch ||
                 batches.some((b) => b.id === x.target)))) && (
-            <details className="noticeActions">
+            <details
+              className="noticeActions"
+              name="notice-menu"
+              onBlur={(e) => {
+                if (!e.currentTarget.contains(e.relatedTarget))
+                  e.currentTarget.open = false;
+              }}
+              onKeyDown={(e) => {
+                if (e.key === "Escape") {
+                  e.currentTarget.open = false;
+                  e.currentTarget.querySelector("summary").focus();
+                }
+              }}
+            >
               <summary aria-label="Notice actions">•••</summary>
-              {(!r || x.created_by === id) &&
-                !(x.scope === "Batch" && x.audience === "students") && (
-                  <button
-                    className="link"
-                    onClick={() => edit("Announcement", x)}
-                  >
-                    Edit notice
-                  </button>
-                )}
-              <button
-                className="danger"
-                disabled={db.enrollments === null || saving}
-                onClick={async () => {
-                  if (
-                    await ask(
-                      "Delete notice?",
-                      "Remove “" +
-                        x.title +
-                        "” for all recipients? Any linked class stays scheduled.",
-                      "Delete notice",
-                      { danger: true },
-                    )
-                  )
-                    save("Notice deleted", () =>
-                      rpc("delete_notice", { notice: x.id }),
-                    );
+              <div
+                className="noticeOptions"
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={(e) => {
+                  e.currentTarget.parentElement.open = false;
                 }}
               >
-                Delete notice
-              </button>
+                {(!r || x.created_by === id) &&
+                  !(x.scope === "Batch" && x.audience === "students") && (
+                    <button
+                      className="link"
+                      onClick={() => edit("Announcement", x)}
+                    >
+                      Edit notice
+                    </button>
+                  )}
+                <button
+                  className="danger"
+                  disabled={db.enrollments === null || saving}
+                  onClick={async () => {
+                    if (
+                      await ask(
+                        "Delete notice?",
+                        "Remove “" +
+                          x.title +
+                          "” for all recipients? Any linked class stays scheduled.",
+                        "Delete notice",
+                        { danger: true },
+                      )
+                    )
+                      save("Notice deleted", () =>
+                        rpc("delete_notice", { notice: x.id }),
+                      );
+                  }}
+                >
+                  Delete notice
+                </button>
+              </div>
             </details>
           )}
         </section>
@@ -1362,8 +1437,8 @@ function App({ id, db, exit, reload, commit }) {
           </div>
         )}
         {page === "Students" && isAdmin && !!pending.length && (
-          <section>
-            <h2>Black belts awaiting Master approval</h2>
+          <details className="reviewRanks">
+            <summary>Eligible for Master approval · {pending.length}</summary>
             {pending.map((s) => (
               <Row
                 key={s.id}
@@ -1372,7 +1447,7 @@ function App({ id, db, exit, reload, commit }) {
                 click={() => open("Student profile", s)}
               />
             ))}
-          </section>
+          </details>
         )}
         <Directory
           key={page}
@@ -1389,23 +1464,23 @@ function App({ id, db, exit, reload, commit }) {
         if (isMaster)
           return (
             <>
-              <section className="between trainingFilter">
-                <h2>Personal training</h2>
-                <select
-                  aria-label="Training class"
-                  value={personalFilter}
-                  onChange={(e) => setPersonalFilter(e.target.value)}
-                >
-                  <option value="">All training</option>
-                  <option value="students">Student training</option>
-                  <option value="masters">Masters training</option>
-                  {personalBatches.map((b) => (
-                    <option value={b.id} key={b.id}>
-                      {b.name}
-                    </option>
-                  ))}
-                </select>
-              </section>
+              {choices.length > 0 && (
+                <label className="between trainingFilter mb-4">
+                  My attendance
+                  <select
+                    aria-label="My attendance"
+                    value={personalFilter}
+                    onChange={(e) => setPersonalFilter(e.target.value)}
+                  >
+                    <option value="">All my training</option>
+                    {choices.map(([key, label]) => (
+                      <option key={key} value={key}>
+                        {label}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
               <div className="studentPair trainingPair">
                 {progressCard(true, trainingRows)}
                 <section>
@@ -1464,9 +1539,13 @@ function App({ id, db, exit, reload, commit }) {
       case "Announcements":
       case "Notices":
         return posts();
-      case "Attendance":
+      case "Attendance": {
+        const Roll = r === 1 ? BranchRoll : Classes;
         return (
-          <Classes
+          <Roll
+            {...(r === 1
+              ? { sessions: db.sessions, masters, history: () => go("History") }
+              : {})}
             {...{ batches, students: participants, save, Mat, dirty, problem }}
             userId={id}
             busy={saving}
@@ -1475,6 +1554,7 @@ function App({ id, db, exit, reload, commit }) {
             revision={db.revision}
           />
         );
+      }
       case "Class & Attendance":
         return (
           <>
@@ -1494,9 +1574,11 @@ function App({ id, db, exit, reload, commit }) {
                     e.preventDefault();
                     const form = e.currentTarget,
                       v = Object.fromEntries(new FormData(form));
+                    const send_id = crypto.randomUUID();
                     const payload = (master_id) => ({
+                      send_id,
                       category: v.category,
-                      message_text: v.body,
+                      message_text: v.body.trim(),
                       student_id: id,
                       master_id,
                     });
@@ -1566,69 +1648,19 @@ function App({ id, db, exit, reload, commit }) {
             )}
             {!messages.length && "No messages yet."}
             {messages.map((x) => (
-              <section key={x.id}>
-                <div className="between">
-                  <b>{isMaster ? name(students, x.student) : x.category}</b>
-                  <span className="pill">{x.status}</span>
-                </div>
-                <small>
-                  {isMaster
-                    ? x.category + " · "
-                    : name(masters, x.master) + " · "}
-                  {fmt(x.date)}
-                </small>
-                <p className="my-3">{x.body}</p>
-                {x.reply && <b>Reply · {x.reply}</b>}
-                {isMaster && x.status !== "Resolved" && (
-                  <form
-                    onSubmit={(e) => {
-                      e.preventDefault();
-                      const form = e.currentTarget;
-                      save("Reply sent", () =>
-                        saveRow(
-                          client
-                            .from("messages")
-                            .update({
-                              reply_text: form.elements.reply.value,
-                              status: "replied",
-                            })
-                            .eq("id", x.id)
-                            .select(),
-                          "messages",
-                        ),
-                      ).then((ok) => {
-                        if (ok) form.reset();
-                      });
-                    }}
-                  >
-                    <textarea
-                      required
-                      name="reply"
-                      placeholder="Write a reply"
-                    />
-                    <div className="flex gap-2">
-                      <button className="primary">Reply</button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          save("Message resolved", () =>
-                            saveRow(
-                              client
-                                .from("messages")
-                                .update({ status: "resolved" })
-                                .eq("id", x.id)
-                                .select(),
-                              "messages",
-                            ),
-                          );
-                        }}
-                      >
-                        Mark Resolved
-                      </button>
-                    </div>
-                  </form>
-                )}
-              </section>
+              <Conversation
+                key={x.id}
+                x={x}
+                master={isMaster}
+                sender={
+                  isMaster ? name(students, x.student) : name(masters, x.master)
+                }
+                group={
+                  isMaster || !x.send_id ? [x] : messageGroups.get(x.send_id)
+                }
+                save={save}
+                busy={saving}
+              />
             ))}
           </>
         );
@@ -1764,8 +1796,12 @@ function App({ id, db, exit, reload, commit }) {
 
           {page === "Dashboard" &&
             (u.batch || (isMaster && hasTraining)) &&
-            db.history.find((h) => h.student_id === u.id)?.reason ===
-              "Promotion" && (
+            db.history.find(
+              (h) =>
+                h.student_id === u.id &&
+                !h.reversed &&
+                h.reason !== "Correction",
+            )?.reason === "Promotion" && (
               <section className="between">
                 <div>
                   <b>Promoted to {grades[u.grade - 1]?.name}</b>
@@ -1774,7 +1810,13 @@ function App({ id, db, exit, reload, commit }) {
                 <button onClick={() => go("My Training")}>Belt history</button>
               </section>
             )}
-          {pullDown && <p role="status">Refreshing…</p>}
+          {pullDown && (
+            <div
+              className="refreshLine"
+              role="status"
+              aria-label="Refreshing records"
+            />
+          )}
           <React.Suspense
             fallback={
               <section className="skeleton">
@@ -1809,7 +1851,13 @@ function App({ id, db, exit, reload, commit }) {
         >
           <section
             role="dialog"
-            className={modal === "Profile" ? "profileSheet" : undefined}
+            className={
+              modal === "Profile"
+                ? "profileSheet"
+                : ["Student profile", "Master profile"].includes(modal.title)
+                  ? "personPanel"
+                  : undefined
+            }
           >
             <div className="between">
               <h2>
@@ -1894,13 +1942,14 @@ function App({ id, db, exit, reload, commit }) {
                   Save rank
                 </button>
               </form>
-            ) : modal.title === "Student profile" ? (
+            ) : ["Student profile", "Master profile"].includes(modal.title) ? (
               <OnDemand
                 resource={modal.x.id + "/" + db.revision}
                 load={(signal) => profileDetails(modal.x.id, r < 3, signal)}
               >
                 {(details) => (
                   <StudentCard
+                    Personal={Personal}
                     {...{
                       x: modal.x,
                       u,
@@ -2017,6 +2066,175 @@ function App({ id, db, exit, reload, commit }) {
     </div>
   );
 }
+function Conversation({ x, master, sender, group, save, busy }) {
+  const ask = useConfirm();
+  const [editing, setEditing] = useState(null);
+  const subject = master ? "reply" : "message",
+    text = master ? x.reply : x.body;
+  const broadcast = !master && group.length > 1;
+  const locked =
+    x.status === "Resolved" ||
+    (!master && group.some((m) => m.status === "Resolved"));
+  const editable =
+    !locked && (master ? !!x.reply && !x.reply_deleted : !x.message_deleted);
+  const write = (operation, content = null) => {
+    const title =
+      operation === "resolve"
+        ? "Message resolved"
+        : operation === "reply"
+          ? "Reply sent"
+          : (master ? "Reply" : "Message") +
+            (operation === "delete" ? " deleted" : " updated");
+    return save(title, async () => {
+      const data = await rpc("change_message", {
+        target: x.id,
+        operation,
+        content,
+        expected: editing?.revision ?? x.revision,
+      });
+      return saveRow({ data }, "messages");
+    }).then((ok) => {
+      if (ok) setEditing(null);
+    });
+  };
+  return (
+    <section className="noticeCard messageCard">
+      <div className="between">
+        <b>{master ? sender : x.category}</b>
+        <span className="pill">{x.status}</span>
+      </div>
+      <small>
+        {master ? x.category : sender} · {fmt(x.date)}
+      </small>
+      {editable && !editing && (
+        <details
+          className="noticeActions"
+          name="message-actions"
+          onBlur={(e) => {
+            if (!e.currentTarget.contains(e.relatedTarget))
+              e.currentTarget.open = false;
+          }}
+          onKeyDown={(e) => {
+            if (e.key === "Escape") {
+              e.currentTarget.open = false;
+              e.currentTarget.querySelector("summary").focus();
+            }
+          }}
+        >
+          <summary aria-label={master ? "Reply actions" : "Message actions"}>
+            •••
+          </summary>
+          <div
+            className="noticeOptions"
+            onMouseDown={(e) => e.preventDefault()}
+          >
+            <button onClick={() => setEditing({ text, revision: x.revision })}>
+              Edit {subject}
+            </button>
+            <button
+              className="danger"
+              onClick={async (e) => {
+                e.currentTarget.closest("details").open = false;
+                if (
+                  await ask(
+                    "Delete " + subject + "?",
+                    broadcast
+                      ? "Remove this message for all recipients? Each conversation will keep a deletion notice."
+                      : "The text will be removed for both people. A deletion notice will remain.",
+                    "Delete " + subject,
+                    { danger: true },
+                  )
+                )
+                  write("delete");
+              }}
+            >
+              Delete {subject}
+            </button>
+          </div>
+        </details>
+      )}
+      <p className="my-3">
+        {x.message_deleted ? <em>This message was deleted</em> : x.body}
+        {x.message_edited && <small> · Edited</small>}
+      </p>
+      {(x.reply || x.reply_deleted) && (
+        <div className="messageReply">
+          <b>Reply</b>
+          <p>
+            {x.reply_deleted ? <em>This reply was deleted</em> : x.reply}
+            {x.reply_edited && <small> · Edited</small>}
+          </p>
+        </div>
+      )}
+      {broadcast && (
+        <small>
+          {locked
+            ? "Shared message locked because a conversation was resolved."
+            : !x.message_deleted
+              ? "Changes apply to all " + group.length + " recipients."
+              : null}
+        </small>
+      )}
+      {editable && editing && (
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            write("edit", editing.text.trim());
+          }}
+        >
+          <label>
+            Edit {subject}
+            <textarea
+              autoFocus
+              required
+              value={editing.text}
+              onChange={(e) => setEditing({ ...editing, text: e.target.value })}
+            />
+          </label>
+          <div className="flex gap-2">
+            <button type="button" onClick={() => setEditing(null)}>
+              Cancel
+            </button>
+            <button
+              disabled={
+                busy || !editing.text.trim() || editing.text.trim() === text
+              }
+              className="primary"
+            >
+              Save changes
+            </button>
+          </div>
+        </form>
+      )}
+      {master && !locked && !editing && (
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            write("reply", e.currentTarget.elements.reply.value.trim());
+          }}
+        >
+          {!x.reply && !x.reply_deleted && !x.message_deleted && (
+            <textarea name="reply" placeholder="Write a reply" required />
+          )}
+          <div className="flex gap-2">
+            {!x.reply && !x.reply_deleted && !x.message_deleted && (
+              <button disabled={busy} className="primary">
+                Reply
+              </button>
+            )}
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => write("resolve")}
+            >
+              Mark Resolved
+            </button>
+          </div>
+        </form>
+      )}
+    </section>
+  );
+}
 function Badge({ x }) {
   return (
     <span className={"pill " + (x.active ? "Present" : "Absent")}>
@@ -2052,8 +2270,14 @@ function Directory({
   r,
 }) {
   const [limit, more] = useState(30);
-  let [f, F] = useState({}),
-    student = kind === "Student",
+  const sentinel = React.useRef(null);
+  const [f, setFilters] = useState({});
+  const F = (next) => {
+    more(30);
+    setFilters(next);
+  };
+  const deferred = React.useDeferredValue(f);
+  let student = kind === "Student",
     cred = kind === "Credential";
   const filter = (k, label, options) => (
     <select
@@ -2070,7 +2294,7 @@ function Directory({
     </select>
   );
   const rows = list.filter((x) =>
-    Object.entries(f).every(
+    Object.entries(deferred).every(
       ([k, v]) =>
         !v ||
         (k === "q"
@@ -2083,6 +2307,27 @@ function Directory({
             : x[k] === v),
     ),
   );
+  React.useEffect(() => {
+    if (
+      !student ||
+      !sentinel.current ||
+      limit >= rows.length ||
+      !window.IntersectionObserver ||
+      f !== deferred
+    )
+      return;
+    const observer = new IntersectionObserver(
+      ([entry]) => {
+        if (entry.isIntersecting) {
+          observer.disconnect();
+          more((n) => (n === limit ? n + 30 : n));
+        }
+      },
+      { rootMargin: "240px" },
+    );
+    observer.observe(sentinel.current);
+    return () => observer.disconnect();
+  }, [student, limit, rows.length, f, deferred]);
   return (
     <section>
       <div className="flex flex-wrap gap-2 mb-4">
@@ -2114,53 +2359,75 @@ function Directory({
         </div>
       )}
       {!rows.length && <p>No matching records</p>}
-      {rows.slice(0, limit).map((x) => (
-        <Row
-          key={x.id}
-          title={x.name}
-          body={[
-            x.masters_class && "Masters Class",
-            kind === "Master" && (grades[x.grade - 1]?.name || "Dan not set"),
-            cred && roles[x.role],
-            x.login,
-            x.location,
-            x.branch && name(branches, x.branch),
-            student && name(batches, x.batch),
-            student && (grades[x.grade - 1]?.name || x.belt),
-            x.masters && team(x, masters),
-            x.days && scheduleLabel(x),
-            !x.day_times && x.days?.join(" "),
-          ]
-            .filter(Boolean)
-            .join(" · ")}
-          click={() => (student ? open("Student profile", x) : edit(kind, x))}
-        >
-          {kind === "Master" && x.grade !== 19 && (
-            <button
-              onClick={(e) => {
-                e.stopPropagation();
-                open("Master rank", x);
-              }}
-            >
-              {x.grade ? "Update Dan" : "Set Dan"}
-            </button>
-          )}
-          {kind === "Batch" && (
-            <button
-              onClick={(e) => {
-                e.stopPropagation();
-                open("Promote students", x);
-              }}
-            >
-              Promote
-            </button>
-          )}
-          {x.login && <Avatar key={x.id} x={x} />}
-          {x.active !== undefined && <Badge x={x} />}
-        </Row>
-      ))}
+      {rows.slice(0, limit).map((x) =>
+        student || kind === "Master" ? (
+          <button
+            key={x.id}
+            className="row personRow"
+            onClick={() =>
+              open(student ? "Student profile" : "Master profile", x)
+            }
+          >
+            <Avatar x={x} />
+            <span className="personName">
+              <strong>{x.name}</strong>
+              <Grade value={x.grade} fallback={x.belt} />
+              {(!r || student) && (
+                <small>
+                  {[
+                    student && name(batches, x.batch),
+                    !r && name(branches, x.branch),
+                  ]
+                    .filter(Boolean)
+                    .join(" · ")}
+                </small>
+              )}
+            </span>
+            <Badge x={x} />
+            <ChevronRight />
+          </button>
+        ) : (
+          <Row
+            key={x.id}
+            title={x.name}
+            body={[
+              x.masters_class && "Masters Class",
+              kind === "Master" && (grades[x.grade - 1]?.name || "Dan not set"),
+              cred && roles[x.role],
+              x.login,
+              x.location,
+              x.branch && name(branches, x.branch),
+              student && name(batches, x.batch),
+              student && (grades[x.grade - 1]?.name || x.belt),
+              x.masters && team(x, masters),
+              x.days && scheduleLabel(x),
+              !x.day_times && x.days?.join(" "),
+            ]
+              .filter(Boolean)
+              .join(" · ")}
+            click={() => (student ? open("Student profile", x) : edit(kind, x))}
+          >
+            {kind === "Batch" && (
+              <button
+                onClick={(e) => {
+                  e.stopPropagation();
+                  open("Promote students", x);
+                }}
+              >
+                Promote
+              </button>
+            )}
+            {x.login && <Avatar key={x.id} x={x} />}
+            {x.active !== undefined && <Badge x={x} />}
+          </Row>
+        ),
+      )}
       {rows.length > limit && (
-        <button className="link w-full" onClick={() => more((n) => n + 30)}>
+        <button
+          ref={sentinel}
+          className="link w-full"
+          onClick={() => more((n) => n + 30)}
+        >
           Show more · {limit} of {rows.length}
         </button>
       )}

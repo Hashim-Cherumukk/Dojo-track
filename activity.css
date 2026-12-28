@@ -1272,3 +1272,351 @@ dialog::backdrop {
   color: white;
   background: #b91b34;
 }
+button.personRow,
+button.batchCard {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  gap: 12px;
+  text-align: left;
+  color: inherit;
+  background: transparent;
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  border-radius: 0;
+  padding: 17px 4px;
+  flex-wrap: nowrap;
+  white-space: normal;
+}
+button.personRow:hover,
+button.batchCard:hover {
+  background: color-mix(in srgb, var(--red) 6%, transparent);
+  color: inherit;
+}
+.personName,
+.batchCard > span:first-child,
+.personHero > div {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.personName,
+.batchCard > span,
+.personHero > div {
+  display: grid;
+  gap: 5px;
+}
+.personRow > .pill,
+.personHero > .pill,
+.personRow > .avatar {
+  flex-shrink: 0;
+}
+.personRow strong,
+.batchCard strong {
+  font-size: 15px;
+}
+.personRow small,
+.batchCard small:not(.pill) {
+  font-size: 12px;
+  color: var(--muted);
+}
+.personRow > svg,
+.batchCard > svg {
+  width: 16px;
+  flex-shrink: 0;
+  color: var(--muted);
+}
+.overlay > section.personPanel {
+  width: min(700px, 96vw);
+  max-height: 94dvh;
+  padding: 22px;
+  overscroll-behavior: contain;
+}
+.personBody,
+.profileBlock,
+.branchFilters {
+  display: grid;
+  gap: 15px;
+  grid-template-columns: minmax(0, 1fr);
+}
+.personBody {
+  margin-top: 18px;
+}
+.personHero {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding-bottom: 4px;
+}
+.personHero .portrait,
+.personHero .portrait img {
+  width: 62px;
+  height: 62px;
+  flex-shrink: 0;
+  font-size: 19px;
+}
+.profileBlock {
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  padding: 18px;
+  overflow-wrap: anywhere;
+}
+.profileBlock h3 {
+  margin: 0;
+}
+.profileBlock dl div {
+  display: flex;
+  gap: 16px;
+  justify-content: space-between;
+  padding: 6px 0;
+}
+.profileBlock dt {
+  color: var(--muted);
+}
+.profileBlock dd {
+  text-align: right;
+  font-weight: 550;
+}
+.profileBlock summary,
+.reviewRanks summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+.profileBlock[open] > summary {
+  margin-bottom: 14px;
+}
+.eligible,
+.reviewRanks {
+  background: color-mix(in srgb, #e8a123 9%, transparent);
+  border-radius: 12px;
+  padding: 16px;
+}
+.branchFilters input,
+.classProgress {
+  width: 100%;
+  min-width: 0;
+}
+.classProgress {
+  height: 7px;
+  accent-color: var(--red);
+}
+@media (max-width: 800px) {
+  .overlay:has(.personPanel) {
+    padding: 0;
+  }
+  .overlay > section.personPanel {
+    width: 100%;
+    height: 100dvh;
+    max-height: 100dvh;
+    border-radius: 0;
+    padding: calc(14px + env(safe-area-inset-top)) 15px
+      calc(28px + env(safe-area-inset-bottom));
+  }
+  .personHero {
+    flex-direction: column;
+    gap: 8px;
+    text-align: center;
+  }
+  .personHero .rank {
+    justify-content: center;
+  }
+  button.personRow {
+    gap: 8px;
+    padding-inline: 0;
+  }
+  .personRow .pill {
+    font-size: 11px;
+  }
+  .profileBlock {
+    padding: 14px;
+  }
+}
+.classProgress {
+  appearance: none;
+  border: none;
+  border-radius: 8px;
+  overflow: hidden;
+  background: #e5e7eb;
+}
+.classProgress::-webkit-progress-bar {
+  background: #e5e7eb;
+}
+.classProgress::-webkit-progress-value {
+  background: #c51d36;
+}
+
+.noticeCard {
+  position: relative;
+  overflow: visible;
+}
+.noticeCard:has(.noticeActions) > small:first-child {
+  display: block;
+  padding-right: 50px;
+}
+.noticeCard:has(.noticeActions) h3 {
+  padding-right: 45px;
+}
+.noticeCard .noticeActions {
+  position: absolute;
+  right: 12px;
+  top: 12px;
+  margin: 0;
+}
+.noticeActions summary {
+  min-height: 40px;
+  align-items: center;
+  justify-content: center;
+}
+.noticeActions summary::-webkit-details-marker {
+  display: none;
+}
+.noticeActions[open] {
+  z-index: 8;
+}
+.noticeOptions {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 5px);
+  background: var(--panel);
+  box-shadow: 0 8px 30px #080f2226;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  width: 170px;
+  padding: 5px;
+}
+.noticeCard .noticeOptions button {
+  display: flex;
+  width: 100%;
+  justify-content: flex-start;
+  border: 0;
+  margin: 0;
+  min-height: 44px;
+  padding: 10px 14px;
+  color: inherit;
+}
+.noticeCard .noticeOptions button.danger {
+  color: var(--red);
+}
+.noticeCard .noticeOptions button:hover {
+  background: color-mix(in srgb, currentColor 8%, transparent);
+}
+.personBody .loginControl {
+  justify-content: space-between;
+  display: flex;
+  align-items: center;
+  text-align: left;
+  font-weight: 600;
+  border-radius: 14px;
+  padding: 12px 16px;
+  font-size: 14px;
+}
+.loginControl span {
+  font-size: 20px;
+  color: var(--muted);
+}
+.personBody .profileBlock[open] > summary {
+  margin-bottom: 0;
+}
+.profileBlock .tools.archiveControls,
+.photoControls > div > .tools:first-child {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0;
+}
+.personBody .archiveControls > button,
+.photoControls .photoBtn,
+.photoControls .tools > button {
+  flex: 1 1 auto;
+  justify-content: center;
+  margin: 0;
+  min-height: 44px;
+  padding: 8px;
+}
+.photoControls .tools:has(.portrait:not(:has(img))) > button {
+  display: none;
+}
+.recordGhost.skeleton {
+  margin: 16px 0;
+  gap: 11px;
+}
+.recordGhost.skeleton i {
+  height: 13px;
+  width: 92%;
+}
+.recordGhost.skeleton i:first-child {
+  width: 55%;
+}
+.recordGhost.skeleton i:last-child {
+  width: 73%;
+}
+.refreshLine {
+  position: fixed;
+  top: env(safe-area-inset-top, 0px);
+  left: 0;
+  width: 100%;
+  height: 3px;
+  z-index: 250;
+  pointer-events: none;
+  overflow: hidden;
+}
+.refreshLine:after {
+  content: "";
+  display: block;
+  background: var(--red);
+  height: 100%;
+  width: 36%;
+  animation: refreshSlide 1.2s ease-in-out infinite;
+}
+@keyframes refreshSlide {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(280%);
+  }
+}
+.activitySpinner {
+  display: inline-block;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  border: 2px solid currentColor;
+  border-right-color: transparent;
+  animation: activitySpin 0.8s linear infinite;
+}
+@keyframes activitySpin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .activitySpinner,
+  .refreshLine:after {
+    animation: none;
+  }
+  .refreshLine:after {
+    width: 100%;
+  }
+}
+.messageCard:has(.noticeActions) > .between {
+  padding-right: 46px;
+}
+.messageCard p {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.messageCard em {
+  color: var(--muted);
+}
+.messageReply {
+  border-left: 3px solid var(--red);
+  padding: 6px 12px;
+  margin-block: 12px;
+  background: color-mix(in srgb, var(--muted) 7%, transparent);
+  border-radius: 0 8px 8px 0;
+}
+.messageCard form {
+  margin-top: 14px;
+}
