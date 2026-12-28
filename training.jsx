@@ -478,13 +478,18 @@ export function StudentCard({
             </div>
           </div>
           {!x.archived && (!approved || admin) && (
-            <details className="profileBlock">
-              <summary>Photo and login</summary>
-              <Photo x={x} save={save} />
-              <button onClick={() => edit(admin ? "Credential" : "Student", x)}>
-                Manage login
+            <>
+              <details className="profileBlock photoControls">
+                <summary>Profile photo</summary>
+                <Photo x={x} save={save} />
+              </details>
+              <button
+                className="loginControl"
+                onClick={() => edit(admin ? "Credential" : "Student", x)}
+              >
+                Manage login <span aria-hidden="true">›</span>
               </button>
-            </details>
+            </>
           )}
           {!x.grade && admin && (
             <div className="tools my-4">
@@ -509,7 +514,7 @@ export function StudentCard({
           {admin && !approved && (
             <details className="profileBlock">
               <summary>Archive and deletion</summary>
-              <div className="tools">
+              <div className="tools archiveControls">
                 <button
                   onClick={() => action(x.archived ? "Restore" : "Archive")}
                 >

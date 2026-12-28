@@ -1444,3 +1444,159 @@ button.batchCard:hover {
 .classProgress::-webkit-progress-value {
   background: #c51d36;
 }
+
+.noticeCard {
+  position: relative;
+  overflow: visible;
+}
+.noticeCard:has(.noticeActions) > small:first-child {
+  display: block;
+  padding-right: 50px;
+}
+.noticeCard:has(.noticeActions) h3 {
+  padding-right: 45px;
+}
+.noticeCard .noticeActions {
+  position: absolute;
+  right: 12px;
+  top: 12px;
+  margin: 0;
+}
+.noticeActions summary {
+  min-height: 40px;
+  align-items: center;
+  justify-content: center;
+}
+.noticeActions summary::-webkit-details-marker {
+  display: none;
+}
+.noticeActions[open] {
+  z-index: 8;
+}
+.noticeOptions {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 5px);
+  background: var(--panel);
+  box-shadow: 0 8px 30px #080f2226;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  width: 170px;
+  padding: 5px;
+}
+.noticeCard .noticeOptions button {
+  display: flex;
+  width: 100%;
+  justify-content: flex-start;
+  border: 0;
+  margin: 0;
+  min-height: 44px;
+  padding: 10px 14px;
+  color: inherit;
+}
+.noticeCard .noticeOptions button.danger {
+  color: var(--red);
+}
+.noticeCard .noticeOptions button:hover {
+  background: color-mix(in srgb, currentColor 8%, transparent);
+}
+.personBody .loginControl {
+  justify-content: space-between;
+  display: flex;
+  align-items: center;
+  text-align: left;
+  font-weight: 600;
+  border-radius: 14px;
+  padding: 12px 16px;
+  font-size: 14px;
+}
+.loginControl span {
+  font-size: 20px;
+  color: var(--muted);
+}
+.personBody .profileBlock[open] > summary {
+  margin-bottom: 0;
+}
+.profileBlock .tools.archiveControls,
+.photoControls > div > .tools:first-child {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0;
+}
+.personBody .archiveControls > button,
+.photoControls .photoBtn,
+.photoControls .tools > button {
+  flex: 1 1 auto;
+  justify-content: center;
+  margin: 0;
+  min-height: 44px;
+  padding: 8px;
+}
+.photoControls .tools:has(.portrait:not(:has(img))) > button {
+  display: none;
+}
+.recordGhost.skeleton {
+  margin: 16px 0;
+  gap: 11px;
+}
+.recordGhost.skeleton i {
+  height: 13px;
+  width: 92%;
+}
+.recordGhost.skeleton i:first-child {
+  width: 55%;
+}
+.recordGhost.skeleton i:last-child {
+  width: 73%;
+}
+.refreshLine {
+  position: fixed;
+  top: env(safe-area-inset-top, 0px);
+  left: 0;
+  width: 100%;
+  height: 3px;
+  z-index: 250;
+  pointer-events: none;
+  overflow: hidden;
+}
+.refreshLine:after {
+  content: "";
+  display: block;
+  background: var(--red);
+  height: 100%;
+  width: 36%;
+  animation: refreshSlide 1.2s ease-in-out infinite;
+}
+@keyframes refreshSlide {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(280%);
+  }
+}
+.activitySpinner {
+  display: inline-block;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  border: 2px solid currentColor;
+  border-right-color: transparent;
+  animation: activitySpin 0.8s linear infinite;
+}
+@keyframes activitySpin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .activitySpinner,
+  .refreshLine:after {
+    animation: none;
+  }
+  .refreshLine:after {
+    width: 100%;
+  }
+}

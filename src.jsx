@@ -1266,7 +1266,7 @@ function App({ id, db, exit, reload, commit }) {
   function posts() {
     return notices.length ? (
       notices.map((x, i) => (
-        <section key={i}>
+        <section className="noticeCard" key={x.id}>
           <small>
             <i />
             {x.audience === "person"
@@ -1308,38 +1308,59 @@ function App({ id, db, exit, reload, commit }) {
               x.scope !== "Global" &&
               (x.target === u.branch ||
                 batches.some((b) => b.id === x.target)))) && (
-            <details className="noticeActions">
+            <details
+              className="noticeActions"
+              name="notice-menu"
+              onBlur={(e) => {
+                if (!e.currentTarget.contains(e.relatedTarget))
+                  e.currentTarget.open = false;
+              }}
+              onKeyDown={(e) => {
+                if (e.key === "Escape") {
+                  e.currentTarget.open = false;
+                  e.currentTarget.querySelector("summary").focus();
+                }
+              }}
+            >
               <summary aria-label="Notice actions">•••</summary>
-              {(!r || x.created_by === id) &&
-                !(x.scope === "Batch" && x.audience === "students") && (
-                  <button
-                    className="link"
-                    onClick={() => edit("Announcement", x)}
-                  >
-                    Edit notice
-                  </button>
-                )}
-              <button
-                className="danger"
-                disabled={db.enrollments === null || saving}
-                onClick={async () => {
-                  if (
-                    await ask(
-                      "Delete notice?",
-                      "Remove “" +
-                        x.title +
-                        "” for all recipients? Any linked class stays scheduled.",
-                      "Delete notice",
-                      { danger: true },
-                    )
-                  )
-                    save("Notice deleted", () =>
-                      rpc("delete_notice", { notice: x.id }),
-                    );
+              <div
+                className="noticeOptions"
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={(e) => {
+                  e.currentTarget.parentElement.open = false;
                 }}
               >
-                Delete notice
-              </button>
+                {(!r || x.created_by === id) &&
+                  !(x.scope === "Batch" && x.audience === "students") && (
+                    <button
+                      className="link"
+                      onClick={() => edit("Announcement", x)}
+                    >
+                      Edit notice
+                    </button>
+                  )}
+                <button
+                  className="danger"
+                  disabled={db.enrollments === null || saving}
+                  onClick={async () => {
+                    if (
+                      await ask(
+                        "Delete notice?",
+                        "Remove “" +
+                          x.title +
+                          "” for all recipients? Any linked class stays scheduled.",
+                        "Delete notice",
+                        { danger: true },
+                      )
+                    )
+                      save("Notice deleted", () =>
+                        rpc("delete_notice", { notice: x.id }),
+                      );
+                  }}
+                >
+                  Delete notice
+                </button>
+              </div>
             </details>
           )}
         </section>
@@ -1800,7 +1821,13 @@ function App({ id, db, exit, reload, commit }) {
                 <button onClick={() => go("My Training")}>Belt history</button>
               </section>
             )}
-          {pullDown && <p role="status">Refreshing…</p>}
+          {pullDown && (
+            <div
+              className="refreshLine"
+              role="status"
+              aria-label="Refreshing records"
+            />
+          )}
           <React.Suspense
             fallback={
               <section className="skeleton">
